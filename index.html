@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script defer src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate.js" integrity="sha256-Ta4E5oRGbcJDRqmfp6qbzK7uDvaQyR0yDOGP6Bi1Ng8=" crossorigin=""></script>
 <style>
 :root{
   color-scheme: light;
@@ -141,7 +142,30 @@ table.ct th:nth-child(2){width:45%}
 .mv-hole b{font-size:22px;margin-right:2px}
 .nav-btn.sm{width:38px;height:38px;font-size:20px;flex:none}
 .types{margin-top:8px}
-.map{flex:1;min-height:200px;background:#2b2b28}
+.types .chip{position:relative;padding:6px 2px;font-size:12px;white-space:nowrap}
+.types .chip.has::after{content:'';position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.types .chip.on.has::after{background:#fff}
+.mapwrap{flex:1;position:relative;min-height:200px;display:flex}
+.map{flex:1;background:#2b2b28}
+.compass{position:absolute;left:10px;top:10px;z-index:500;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 6px;border:0;border-radius:12px;background:rgba(11,11,11,.62);color:#fff;font:700 11px/1.2 system-ui,sans-serif}
+.compass:disabled{opacity:1}
+.compass svg{width:40px;height:40px;transition:transform .3s}
+.compass .cr{fill:rgba(255,255,255,.12);stroke:rgba(255,255,255,.5)}
+.compass .cn{fill:#e5484d}.compass .cs{fill:#fff}
+.compass .ct{fill:#fff;font-size:9px;font-weight:800;text-anchor:middle}
+.compass .cl2{font-weight:400;font-size:10px;opacity:.85}
+.pin .hz{height:20px;font-size:10px;border-color:#0b0b0b}
+.pin .hz-bunker,.hzk.hz-bunker{background:#efe0b4}
+.pin .hz-water,.hzk.hz-water{background:#8cc3f2}
+.pin .hz-ob,.hzk.hz-ob{background:#fff;border-color:#d03b3b}
+.pin .hz-other,.hzk.hz-other{background:#f3a35c}
+.hzline{stroke:#f5c542;stroke-width:2;stroke-dasharray:4 4}
+.hzl{display:flex;flex-direction:column;gap:3px;margin:6px 0 2px}
+.hzl:empty{display:none}
+.hzr{display:flex;gap:10px;align-items:center;font-size:13px}
+.hzr b{font-size:16px;font-variant-numeric:tabular-nums}
+.hzk{display:inline-block;min-width:4.5em;text-align:center;font-size:11px;font-weight:700;color:#0b0b0b;padding:2px 6px;border-radius:8px;border:1.5px solid transparent}
+.auto-msg{display:flex;align-items:center;gap:8px;justify-content:space-between;background:var(--accent-soft);border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:13px}
 .mv-info{padding:10px 12px calc(12px + env(safe-area-inset-bottom));font-size:13px;background:var(--surface);border-top:1px solid var(--border);max-height:45vh;overflow:auto}
 .mv-info .row-btns{margin-top:8px}
 .results .item{padding:10px 4px;font-size:13px;justify-content:flex-start;gap:8px}
@@ -269,7 +293,7 @@ const DEFAULT_BAG = ['1W','3W','5W','4U','5I','6I','7I','8I','9I','PW','AW','SW'
 const isPutter = c => /^(PT|パター|putter)$/i.test(c);
 
 let db = load();
-const ui = { tab: 'round', hole: 0, detail: null, range: 10, newHoles: 18, newFront: 'out', newBack: 'in', clubOpen: null };
+const ui = { tab: 'round', hole: 0, detail: null, range: 10, newHoles: 18, newFront: 'out', newBack: 'in', clubOpen: null, autoDone: new Set(), autoMsg: null };
 
 /* ゴルフ場のデータ
    db.clubs[ゴルフ場名] = { nines: [ { id, name, holes: [ { par, c, f, b, t } ×9 ] } ] }
@@ -284,6 +308,8 @@ function newClub(count){
 // 古い形式のデータも読めるように足りない項目を補う
 function normalize(d){
   d.activeId ??= null; d.bag ??= DEFAULT_BAG.slice(); d.settings ??= { gps: true };
+  d.settings.autoNext ??= true;     // 次のホールのティーに着いたら自動で切り替える
+  d.settings.northUp ??= false;     // 地図を北が上で表示する（false ならホールの向きに合わせて回転）
   d.clubs ??= {};
   // 旧形式（コース名＋1〜18番の Par・グリーン位置）を OUT/IN の2コースとして引き継ぐ
   for (const name of new Set([...Object.keys(d.courses || {}), ...Object.keys(d.greens || {})])){
@@ -427,6 +453,7 @@ function viewHole(){
       <div class="hole-title">${isStdName(nineNameOf(r, h)) ? '' : `<span class="unit">${esc(nineNameOf(r, h))} </span>`}<span class="hole-no">${h.no}</span><span class="unit">番ホール</span><div class="sub">${pos+1} / ${r.order.length}ホール目</div></div>
       <button class="nav-btn" data-act="go" data-v="${next}" ${last?'disabled':''} aria-label="次のホール">›</button>
     </div>
+    ${autoBanner(r)}
     ${gpsCard(r, h)}
     ${memoLine(r, h)}
     <div class="row"><span class="lbl">Par</span><div class="seg">
@@ -475,6 +502,15 @@ function viewHole(){
     <button class="secondary" data-act="finish">途中で終了・保存</button>
     <button class="danger-link" data-act="discard">このラウンドを破棄</button>
   </div>`;
+}
+
+// 自動でホールを切り替えたときのお知らせ（前のホールのスコアが未入力なら戻るボタンも出す）
+function autoBanner(r){
+  const m = ui.autoMsg;
+  if (!m || m.to !== ui.hole) return '';
+  const p = r.holes[m.from], pn = holeName(nineNameOf(r, p), p.no);
+  return `<div class="auto-msg"><span>📍 ティーに着いたので、このホールに切り替えました。${p.strokes == null ? `<b>${pn}のスコアが未入力です。</b>` : ''}</span>
+    ${p.strokes == null ? `<button class="link" data-act="go" data-v="${m.from}">${pn}に戻る</button>` : ''}</div>`;
 }
 
 // ホール入力画面の「攻略メモ」行（メモの1行目を表示。タップでホール情報を開く）
@@ -608,6 +644,8 @@ function viewSettings(){
   <section class="card">
     <div class="row"><span>ラウンド中にGPSを使う</span><button class="chip ${db.settings.gps ? 'on' : ''}" data-act="gpstoggle">${db.settings.gps ? 'オン' : 'オフ'}</button></div>
     <p class="hint">オンにすると、グリーンまでの距離を表示し、クラブをタップした場所を記録します（残り距離別の上がり打数の集計に使います）。ラウンド中だけ動かしますが、電池の減りは少し早くなります。</p>
+    <div class="row"><span>次のティーで自動でホールを切り替える</span><button class="chip ${db.settings.autoNext ? 'on' : ''}" data-act="autonext">${db.settings.autoNext ? 'オン' : 'オフ'}</button></div>
+    <p class="hint">ティーの位置を登録していないホールは、前回そのホールで1打目を打った場所を使います。初めてのゴルフ場では、2回目のラウンドから働きます。</p>
   </section>
   <h2 class="sec">マイバッグ <span class="sub">${db.bag.length}本</span></h2>
   <section class="card">
@@ -661,7 +699,7 @@ function viewHoleInfo(){
   if (!C || !n) return '';
   const g = n.holes[hn - 1], no = nineStart(n.name) + hn - 1, ec = esc(club);
   const yd = g.t && g.c ? ` ・ ${fmtY(distY(g.t, g.c))}y` : '';
-  const aims = g.aims || [];
+  const aims = g.aims || [], hd = holeHeading(club, nine, hn), tee = teeOf(club, nine, hn);
   return `<div class="sheet-bg" data-act="hiclose"></div>
   <div class="sheet-body" role="dialog" aria-label="ホール情報">
     <div class="sheet-head"><div><div class="course">${ec}</div><div class="sub">攻略メモ・このホールの成績</div></div>
@@ -669,7 +707,7 @@ function viewHoleInfo(){
     ${C.nines.length > 1 ? `<div class="nines">${C.nines.map(x => `<button class="chip sm ${x.id === nine ? 'on' : ''}" data-act="hinine" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>` : ''}
     <div class="row">
       <button class="nav-btn sm" data-act="hihole" data-d="-1" ${moveHole(club, nine, hn, -1) ? '' : 'disabled'} aria-label="前のホール">‹</button>
-      <div class="mv-hole"><b>${no}</b>番 ${isStdName(n.name) ? '' : esc(n.name)} ・ Par${g.par}${yd}</div>
+      <div class="mv-hole"><b>${no}</b>番 ${isStdName(n.name) ? '' : esc(n.name)} ・ Par${g.par}${yd}${hd != null ? ` ・ ${dirName(hd)}向き` : ''}</div>
       <button class="nav-btn sm" data-act="hihole" data-d="1" ${moveHole(club, nine, hn, 1) ? '' : 'disabled'} aria-label="次のホール">›</button>
     </div>
     <h3 style="margin-top:14px">攻略メモ</h3>
@@ -678,6 +716,9 @@ function viewHoleInfo(){
     ${aims.length ? aims.map(a => `<div class="cl"><span>🎯 ${esc(a.label)}</span><span class="sub" style="margin-left:auto">${[g.t ? `ティーから${fmtY(distY(g.t, a.p))}y` : '', g.c ? `グリーンまで${fmtY(distY(a.p, g.c))}y` : ''].filter(Boolean).join('・')}</span></div>`).join('')
       : '<p class="sub" style="margin:0">まだありません。地図の上に「ここに置く」「この木の左」などの目印を置けます。</p>'}
     <div class="row-btns"><button class="secondary" data-act="hiaim">地図で狙いどころを置く</button></div>
+    <h3 style="margin-top:14px">バンカー・池 <span class="sub">ティーからの距離</span></h3>
+    ${g.hz?.length ? `<div class="hzl">${tee ? hzRows(hazardsAhead(g, tee)) : '<p class="sub" style="margin:0">ティーの位置を登録すると距離が出ます。</p>'}</div>` : '<p class="sub" style="margin:0">まだありません。</p>'}
+    <div class="row-btns"><button class="secondary" data-act="hihz">地図でバンカー・池を置く</button></div>
     <h3 style="margin-top:18px">このホールの自分の成績</h3>
     ${holeHistory(club, nine, hn)}
   </div>`;
@@ -830,12 +871,46 @@ function distY(a, b){
   return 2 * R * Math.asin(Math.sqrt(s)) * 1.0936133;
 }
 const fmtY = y => y > 999 ? '999+' : String(Math.round(y));
+// a から b への方位（度。北＝0、時計回り）
+function bearingDeg(a, b){
+  const r = Math.PI / 180, dx = (b[1] - a[1]) * Math.cos((a[0] + b[0]) / 2 * r), dy = b[0] - a[0];
+  return (Math.atan2(dx, dy) / r + 360) % 360;
+}
+const DIRS = ['北','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西'];
+const dirName = deg => DIRS[Math.round(deg / 22.5) % 16];
+// ティーの位置：登録したもの。なければ、これまでのラウンドで1打目を打った位置の平均
+function teeOf(club, nine, hn){
+  const g = nineOf(club, nine)?.holes[hn - 1];
+  if (g?.t) return g.t;
+  const ps = db.rounds.filter(r => r.club === club).flatMap(r => r.holes)
+    .filter(h => h.nine === nine && h.hn === hn && h.pos[0] && h.pos[0].acc <= 25).map(h => h.pos[0]);
+  if (!ps.length) return null;
+  return [ps.reduce((a, p) => a + p.lat, 0) / ps.length, ps.reduce((a, p) => a + p.lng, 0) / ps.length];
+}
+// ホールの向き（ティー → グリーン中央）。分からなければ null
+function holeHeading(club, nine, hn){
+  const g = nineOf(club, nine)?.holes[hn - 1], t = teeOf(club, nine, hn);
+  return g?.c && t && distY(t, g.c) > 50 ? bearingDeg(t, g.c) : null;
+}
+// ハザード：種類 → [名前, 地図での短い表示]
+const HZ = { bunker: ['バンカー', 'B'], water: ['池', '池'], ob: ['OB', 'OB'], other: ['その他', '!'] };
+// from（現在地かティー）から見て前にあるハザードと、手前・越えまでの距離
+function hazardsAhead(g, from){
+  if (!g?.hz?.length || !from) return [];
+  const toG = g.c ? distY(from, g.c) : Infinity;
+  return g.hz.map(z => ({ z, f: distY(from, z.f), b: z.b ? distY(from, z.b) : null }))
+    .filter(x => !g.c || distY(x.z.f, g.c) < toG + 10)     // もう通り過ぎたものは出さない
+    .sort((a, b) => a.f - b.f);
+}
+function hzRows(list){
+  return list.map(x => `<div class="hzr"><span class="hzk hz-${x.z.k}">${HZ[x.z.k][0]}</span><span>手前 <b>${fmtY(x.f)}</b></span>${x.b != null ? `<span>越え <b>${fmtY(x.b)}</b></span>` : ''}</div>`).join('');
+}
 function freshFix(){ return gps.fix && Date.now() - gps.fix.t < 30000 ? gps.fix : null; }
 function gpsStart(){
   if (gps.watch != null || !navigator.geolocation) return;
   gps.watch = navigator.geolocation.watchPosition(p => {
     gps.fix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() };
-    gps.err = null; gpsUpdate();
+    gps.err = null; gpsUpdate(true);
   }, e => {
     gps.err = e.code === 1 ? '位置情報の利用が許可されていません（スマホの設定を確認してください）' : '現在地を取得できません';
     gpsUpdate();
@@ -850,10 +925,17 @@ function gpsSync(){
 document.addEventListener('visibilitychange', gpsSync);
 
 // GPSの値が変わったら、画面全体は描き直さずに距離の数字だけ更新する
-function gpsUpdate(){
+function gpsUpdate(moved){
   const r = active();
+  if (moved && r && ui.tab === 'round' && !ui.holeInfo && db.settings.autoNext && autoNext(r)) return;
   if (r && ui.tab === 'round'){
     const g = holeGeo(r, r.holes[ui.hole]), f = freshFix();
+    const hl = $('#hzlist');
+    if (hl){
+      const from = f ? [f.lat, f.lng] : teeOf(r.club, r.holes[ui.hole].nine, r.holes[ui.hole].hn);
+      const rows = hzRows(hazardsAhead(g, from).slice(0, 4));
+      hl.innerHTML = rows && !f ? '<div class="sub">バンカー・池（ティーからの距離）</div>' + rows : rows;
+    }
     document.querySelectorAll('[data-g]').forEach(el => {
       const p = g && g[el.dataset.g];
       el.textContent = f && p ? fmtY(distY([f.lat, f.lng], p)) : '–';
@@ -862,6 +944,26 @@ function gpsUpdate(){
     if (a) a.textContent = f ? `ヤード ・ GPS精度 ±${Math.round(f.acc)}m${f.acc > 25 ? '（低め）' : ''}` : gps.err || '現在地を取得中…';
   }
   if (mapCtx && mapCtx.mode === 'play' && !mapCtx.dragging) drawMap(false);
+}
+
+// 次のホールのティーに着いたら、自動でそのホールの入力画面に切り替える
+function autoNext(r){
+  const f = freshFix(), i = ui.hole, nh = r.holes[i + 1];
+  if (!f || f.acc > 30 || !nh) return false;
+  const key = r.id + ':' + (i + 1);
+  if (ui.autoDone.has(key)) return false;
+  const me = [f.lat, f.lng], tee = teeOf(r.club, nh.nine, nh.hn);
+  if (!tee || distY(me, tee) > 25) return false;
+  const gc = holeGeo(r, r.holes[i])?.c;
+  if (gc && distY(me, gc) < distY(me, tee) + 10) return false;   // まだ今のグリーンの方が近い
+  ui.autoDone.add(key);
+  ui.hole = i + 1; ui.autoMsg = { to: i + 1, from: i };
+  if (mapCtx && mapCtx.mode === 'play'){
+    mapCtx.nine = nh.nine; mapCtx.hn = nh.hn; mapCtx.target = null;
+    drawBar(); drawMap(true);
+  }
+  render();
+  return true;
 }
 
 function gpsCard(r, h){
@@ -873,6 +975,7 @@ function gpsCard(r, h){
   return `<div class="gps">
     <div class="gd">${['f','c','b'].filter(k => g[k]).map(k =>
       `<div class="gi ${k === 'c' ? 'main' : ''}"><div class="sub">${{ f:'手前', c:'中央', b:'奥' }[k]}</div><div class="y" data-g="${k}">–</div></div>`).join('')}</div>
+    <div class="hzl" id="hzlist"></div>
     <div class="gfoot"><span class="sub" id="gpsacc">現在地を取得中…</span><button class="link" data-act="mapplay">地図で測る ›</button></div>
   </div>`;
 }
@@ -880,7 +983,7 @@ function gpsCard(r, h){
 /* ---------- 地図（グリーン登録／距離を測る） ---------- */
 // mapCtx = { map, layer, mode:'edit'|'play', club, nine, hn, type, quick, flash, target, search, results, dragging }
 let mapCtx = null;
-const TYPE_NAMES = { c: 'グリーン中央', f: '手前', b: '奥', t: 'ティー', a: '狙いどころ' };
+const TYPE_NAMES = { c: 'グリーン中央', f: '手前', b: '奥', t: 'ティー', a: '狙いどころ', z: 'バンカー・池' };
 
 function openMap(mode, club, nine, hn, type = 'c'){
   if (!window.L){ alert('地図を読み込めませんでした。電波のある場所で開き直してください。'); return; }
@@ -896,9 +999,11 @@ function openMap(mode, club, nine, hn, type = 'c'){
       ${mode === 'edit' ? '<button class="icon-btn" data-act="mapsearchopen" aria-label="場所を検索">🔍</button>' : ''}
     </div>
     <div class="mv-bar" id="mvbar"></div>
-    <div class="map" id="map"></div>
+    <div class="mapwrap"><div class="map" id="map"></div>
+      <button class="compass" id="compass" ${mode === 'play' ? 'data-act="mapnorth"' : 'disabled'} aria-label="地図の向きを切り替える"></button></div>
     <div class="mv-info" id="mvinfo"></div>`;
-  const map = L.map('map', { zoomControl: false, maxZoom: 20 });
+  const rot = mode === 'play' && !!L.Map.prototype.setBearing;
+  const map = L.map('map', { zoomControl: false, maxZoom: 20, zoomSnap: 0.25, rotate: rot, bearing: 0, touchRotate: false, shiftKeyRotate: false, rotateControl: false });
   const gsi = L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',
     { maxNativeZoom: 18, maxZoom: 20, attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">国土地理院</a>' });
   const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -909,7 +1014,7 @@ function openMap(mode, club, nine, hn, type = 'c'){
   L.control.layers(layers, null, { position: 'topright' }).addTo(map);
   map.on('baselayerchange', e => { db.settings.layer = e.name; save(); });
   L.control.zoom({ position: 'bottomright', zoomInTitle: '拡大', zoomOutTitle: '縮小' }).addTo(map);
-  mapCtx = { map, layer: L.layerGroup().addTo(map), mode, club, nine, hn, type, quick: false, flash: '', target: null, search: false, results: [] };
+  mapCtx = { map, rot, layer: L.layerGroup().addTo(map), mode, club, nine, hn, type, quick: false, flash: '', target: null, search: false, results: [], hzKind: 'bunker', hzPending: null };
   map.on('click', onMapClick);
   drawBar(); drawMap(true);
   // まだ1ホールも登録していないゴルフ場は、名前で自動的に場所を探す
@@ -958,6 +1063,11 @@ function onMapClick(e){
     drawBar(); drawMap(false);
     return;
   }
+  if (mapCtx.type === 'z'){
+    if (!mapCtx.hzPending){ mapCtx.hzPending = p; drawMap(false); return; }
+    (H.hz ??= []).push({ k: mapCtx.hzKind, f: mapCtx.hzPending, b: p });
+    mapCtx.hzPending = null; save(); drawBar(); drawMap(false); return;
+  }
   if (mapCtx.type === 'a'){
     const label = prompt('狙いどころの名前（例：左のバンカー手前、ここに置く）', '狙い');
     if (label === null) return;
@@ -974,7 +1084,11 @@ function drawBar(){
   const { mode, club, hn, type, quick } = mapCtx;
   const n = curNine(), H = curGeo(), ns = db.clubs[club].nines;
   const no = nineStart(n.name) + hn - 1;
-  if (mode !== 'edit'){ $('#mvbar').innerHTML = `<div class="mv-hole"><b>${no}</b>番ホール ${isStdName(n.name) ? '' : esc(n.name)} ・ Par${H.par}</div>`; return; }
+  if (mode !== 'edit'){
+    const hd = holeHeading(club, n.id, hn);
+    $('#mvbar').innerHTML = `<div class="mv-hole"><b>${no}</b>番ホール ${isStdName(n.name) ? '' : esc(n.name)} ・ Par${H.par}${hd != null ? ` ・ ${dirName(hd)}向き` : ''}</div>`;
+    return;
+  }
   $('#mvbar').innerHTML = `
     ${ns.length > 1 ? `<div class="nines">${ns.map(x => `<button class="chip sm ${x.id === n.id ? 'on' : ''}" data-act="mapnine" data-v="${esc(x.id)}">${esc(x.name)}<small> ${x.holes.filter(g => g.c).length}/9</small></button>`).join('')}</div>` : ''}
     <div class="row">
@@ -983,8 +1097,8 @@ function drawBar(){
       <div class="seg">${[3,4,5].map(p => `<button class="chip sm ${H.par === p ? 'on' : ''}" data-act="mappar" data-v="${p}">Par${p}</button>`).join('')}</div>
       <button class="nav-btn sm" data-act="maphole" data-d="1" ${atEnd(1) ? 'disabled' : ''} aria-label="次のホール">›</button>
     </div>
-    ${quick ? '' : `<div class="seg wide types">${Object.entries({ c: '中央', f: '手前', b: '奥', t: 'ティー', a: '狙い' }).map(([k, t]) =>
-      `<button class="chip sm ${type === k ? 'on' : ''}" data-act="maptype" data-v="${k}" aria-label="${TYPE_NAMES[k]}">${H[k] ? '✓' : ''}${t}</button>`).join('')}</div>`}`;
+    ${quick ? '' : `<div class="seg wide types">${Object.entries({ c: '中央', f: '手前', b: '奥', t: 'ティー', a: '狙い', z: 'ハザード' }).map(([k, t]) =>
+      `<button class="chip sm ${type === k ? 'on' : ''} ${(k === 'z' ? H.hz?.length : k === 'a' ? H.aims?.length : H[k]) ? 'has' : ''}" data-act="maptype" data-v="${k}" aria-label="${TYPE_NAMES[k]}">${t}</button>`).join('')}</div>`}`;
 }
 
 function drawMap(fit){
@@ -1016,6 +1130,12 @@ function drawMap(fit){
     for (const k of ['t', 'f', 'b', 'c'])
       if (H[k]) pin(H[k], `k-${k}${!mapCtx.quick && mapCtx.type === k ? ' sel' : ''}`, { t: 'T', f: '手', b: '奥', c: esc(label) }[k], setter(k));
     (H.aims || []).forEach(a => pin(a.p, 'aim', '🎯' + esc(a.label), p => { a.p = p; save(); drawMap(false); }));
+    (H.hz || []).forEach(z => {
+      if (z.b) L.polyline([z.f, z.b], { className: 'hzline', interactive: false }).addTo(layer);
+      pin(z.f, `hz hz-${z.k}`, HZ[z.k][1] + '手前', p => { z.f = p; save(); drawMap(false); });
+      if (z.b) pin(z.b, `hz hz-${z.k}`, HZ[z.k][1] + '越え', p => { z.b = p; save(); drawMap(false); });
+    });
+    if (mapCtx.hzPending) pin(mapCtx.hzPending, `hz hz-${mapCtx.hzKind} sel`, HZ[mapCtx.hzKind][1] + '手前');
   } else {
     landings(mapCtx.club, n.id, mapCtx.hn).forEach(p => pin(p, 'land', ''));
     const h = active()?.holes.find(x => x.nine === n.id && x.hn === mapCtx.hn);
@@ -1023,6 +1143,12 @@ function drawMap(fit){
     // 狙いどころは、現在地から（GPSがなければティーから）の距離つきで表示
     const f0 = freshFix(), from = f0 ? [f0.lat, f0.lng] : H.t;
     (H.aims || []).forEach(a => pin(a.p, 'aim', `🎯${esc(a.label)}${from ? ' ' + fmtY(distY(from, a.p)) + 'y' : ''}`));
+    // ハザードは前にあるものだけ、手前・越えまでの距離つきで
+    hazardsAhead(H, from || teeOf(mapCtx.club, n.id, mapCtx.hn)).forEach(x => {
+      if (x.z.b) L.polyline([x.z.f, x.z.b], { className: 'hzline', interactive: false }).addTo(layer);
+      pin(x.z.f, `hz hz-${x.z.k}`, `${HZ[x.z.k][1]} ${fmtY(x.f)}`);
+      if (x.z.b) pin(x.z.b, `hz hz-${x.z.k}`, `越${fmtY(x.b)}`);
+    });
     if (H.f) pin(H.f, 'k-f', '手');
     if (H.b) pin(H.b, 'k-b', '奥');
     if (H.c) pin(H.c, 'k-c', esc(label));
@@ -1035,8 +1161,28 @@ function drawMap(fit){
       if (H.c) line(T, H.c, 'to-g');
     } else if (me && H.c) line(me, H.c);
   }
-  if (fit) fitMap();
+  // 下の説明欄の高さで地図の大きさが変わるので、説明を先に描いてから縮尺を合わせる
   drawInfo();
+  if (fit){ mapCtx.map.invalidateSize(); applyBearing(); fitMap(); }
+  drawCompass();
+}
+
+// プレー中は、ティーが下・グリーンが上になるように地図を回す（「北が上」にもできる）
+function mapHeading(){
+  return mapCtx.rot && !db.settings.northUp ? holeHeading(mapCtx.club, mapCtx.nine, mapCtx.hn) : null;
+}
+function applyBearing(){
+  if (!mapCtx.rot) return;
+  const hd = mapHeading();
+  mapCtx.map.setBearing(hd == null ? 0 : (360 - hd) % 360);
+}
+function drawCompass(){
+  const el = $('#compass'); if (!el) return;
+  const b = mapCtx.rot ? mapCtx.map.getBearing() : 0;      // 画面の上から時計回りに何度の方向が北か
+  const hd = mapCtx.mode === 'play' ? holeHeading(mapCtx.club, mapCtx.nine, mapCtx.hn) : null;
+  el.innerHTML = `<svg viewBox="-20 -20 40 40" aria-hidden="true" style="transform:rotate(${b}deg)">
+      <circle r="19" class="cr"/><polygon points="0,-14 5,0 -5,0" class="cn"/><polygon points="0,14 5,0 -5,0" class="cs"/><text y="-7" class="ct">N</text></svg>
+    ${mapCtx.mode === 'play' ? `<span class="cl1">${hd != null ? dirName(hd) + '向き' : '向き不明'}</span><span class="cl2">${db.settings.northUp || hd == null ? '北が上' : 'ホールが上'}</span>` : ''}`;
 }
 
 function fitMap(){
@@ -1045,7 +1191,19 @@ function fitMap(){
   const pts = ['t', 'f', 'c', 'b'].map(k => H[k]).filter(Boolean);
   const f = freshFix();
   if (mode === 'play' && f && H.c && distY([f.lat, f.lng], H.c) < 700) pts.push([f.lat, f.lng]);
-  if (pts.length > 1) return map.fitBounds(pts, { padding: [50, 50], maxZoom: 19 });
+  if (pts.length > 1){
+    const r = Math.PI / 180, k = 111320, lat0 = pts[0][0], lng0 = pts[0][1], cl = Math.cos(lat0 * r);
+    const th = (mapCtx.rot ? map.getBearing() : 0) * r, cs = Math.cos(th), sn = Math.sin(th);
+    // 画面上の座標（右・上方向、メートル）に直して、縦横どちらも収まる縮尺を求める
+    const uv = pts.map(p => { const x = (p[1] - lng0) * k * cl, y = (p[0] - lat0) * k; return [x * cs + y * sn, -x * sn + y * cs]; });
+    const us = uv.map(q => q[0]), vs = uv.map(q => q[1]);
+    const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
+    const sz = map.getSize(), du = Math.max(u1 - u0, 20), dv = Math.max(v1 - v0, 20);
+    let z = Math.log2(156543.03 * cl * Math.min((sz.x - 80) / du, (sz.y - 90) / dv));
+    z = Math.min(19, Math.floor(z * 4) / 4);
+    const um = (u0 + u1) / 2, vm = (v0 + v1) / 2, x = um * cs - vm * sn, y = um * sn + vm * cs;
+    return map.setView([lat0 + y / k, lng0 + x / (k * cl)], z);
+  }
   if (pts.length === 1) return map.setView(pts[0], 18);
   const near = n.holes[mapCtx.hn - 2]?.c || n.holes[mapCtx.hn]?.c
             || db.clubs[mapCtx.club].nines.flatMap(x => x.holes).find(g => g.c)?.c;
@@ -1068,6 +1226,16 @@ function drawInfo(){
       ${flash ? `<div class="flash">${esc(flash)}</div>` : ''}
       <div class="row-btns"><button class="secondary" data-act="mapquick">連続登録をやめる</button>
       <span class="sub" style="margin-left:auto">位置の微調整は、やめた後にピンをドラッグ</span></div>`;
+  } else if (mode === 'edit' && type === 'z'){
+    const hz = H.hz || [], fromT = H.t || teeOf(mapCtx.club, mapCtx.nine, mapCtx.hn);
+    html = `<div class="seg wrap" style="margin-bottom:6px">${Object.entries(HZ).map(([k, [nm]]) =>
+        `<button class="chip sm ${mapCtx.hzKind === k ? 'on' : ''}" data-act="hzkind" data-v="${k}">${nm}</button>`).join('')}</div>
+      ${mapCtx.hzPending
+        ? `<div><b>越える地点</b>（${esc(HZ[mapCtx.hzKind][0])}の向こう側の端）をタップしてください。</div>
+           <div class="row-btns"><button class="secondary" data-act="hzone">手前だけで登録</button><button class="link" data-act="hzcancel">やめる</button></div>`
+        : `<div>${esc(HZ[mapCtx.hzKind][0])}の<b>手前の端</b>（ティー側）をタップしてください。続けて越える地点をタップします。</div>`}
+      ${hz.map((z, i) => `<div class="bag-row"><span class="nm"><span class="hzk hz-${z.k}">${HZ[z.k][0]}</span> <span class="sub">${fromT ? `ティーから 手前${fmtY(distY(fromT, z.f))}y${z.b ? `・越え${fmtY(distY(fromT, z.b))}y` : ''}` : ''}</span></span>
+        <button class="icon-btn" data-act="hzdel" data-v="${i}" aria-label="${HZ[z.k][0]}を消す">✕</button></div>`).join('')}`;
   } else if (mode === 'edit' && type === 'a'){
     const aims = H.aims || [];
     html = `<div>地図をタップして<b>狙いどころ</b>を追加します（名前を付けられます）。ピンはドラッグで動かせます。</div>
@@ -1220,6 +1388,7 @@ document.addEventListener('click', e => {
     case 'hinine': ui.holeInfo.nine = v; ui.holeInfo.hn = 1; render(); return;
     case 'hihole': { const m = moveHole(ui.holeInfo.club, ui.holeInfo.nine, ui.holeInfo.hn, +t.dataset.d); if (m){ Object.assign(ui.holeInfo, m); render(); } return; }
     case 'hiaim': { const { club, nine, hn } = ui.holeInfo; openMap('edit', club, nine, hn, 'a'); return; }
+    case 'hihz': { const { club, nine, hn } = ui.holeInfo; openMap('edit', club, nine, hn, 'z'); return; }
     case 'aimdel': curGeo().aims.splice(+v, 1); save(); drawMap(false); return;
     case 'holes': ui.newHoles = +v; t.parentElement.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === t)); $('#ninesel').innerHTML = nineSelector(); return;
     case 'pick': {
@@ -1229,14 +1398,19 @@ document.addEventListener('click', e => {
       $('#ninesel').innerHTML = nineSelector(); return;
     }
     case 'start': startRound(); return;
-    case 'go': if (r && v !== '' && +v >= 0 && +v < r.holes.length){ ui.hole = +v; render(); scrollTo({ top: 0, behavior: 'smooth' }); } return;
+    case 'go': if (r && v !== '' && +v >= 0 && +v < r.holes.length){ ui.hole = +v; ui.autoMsg = null; render(); scrollTo({ top: 0, behavior: 'smooth' }); } return;
     // 地図・GPS
     case 'mapedit': { const c = t.dataset.club || r?.club; if (c) openMap('edit', c, t.dataset.nine, +v || 1); return; }
     case 'mapplay': if (r) openMap('play', r.club, h.nine, h.hn); return;
     case 'mapclose': closeMap(); return;
-    case 'mapnine': mapCtx.nine = v; mapCtx.hn = 1; mapCtx.type = 'c'; mapCtx.flash = ''; drawBar(); drawMap(true); return;
-    case 'maphole': stepHole(+t.dataset.d); mapCtx.type = 'c'; mapCtx.flash = ''; drawBar(); drawMap(!mapCtx.quick); return;
-    case 'maptype': mapCtx.type = v; drawBar(); drawMap(false); return;
+    case 'mapnine': mapCtx.nine = v; mapCtx.hn = 1; mapCtx.type = 'c'; mapCtx.flash = ''; mapCtx.hzPending = null; drawBar(); drawMap(true); return;
+    case 'maphole': stepHole(+t.dataset.d); mapCtx.type = 'c'; mapCtx.flash = ''; mapCtx.hzPending = null; drawBar(); drawMap(!mapCtx.quick); return;
+    case 'maptype': mapCtx.type = v; mapCtx.hzPending = null; drawBar(); drawMap(false); return;
+    case 'hzkind': mapCtx.hzKind = v; drawMap(false); return;
+    case 'hzone': { const H = curGeo(); (H.hz ??= []).push({ k: mapCtx.hzKind, f: mapCtx.hzPending }); mapCtx.hzPending = null; save(); drawBar(); drawMap(false); return; }
+    case 'hzcancel': mapCtx.hzPending = null; drawMap(false); return;
+    case 'hzdel': curGeo().hz.splice(+v, 1); save(); drawBar(); drawMap(false); return;
+    case 'mapnorth': db.settings.northUp = !db.settings.northUp; save(); drawMap(true); return;
     case 'mappar': curGeo().par = +v; save(); drawBar(); return;
     case 'mapclear': delete curGeo()[mapCtx.type]; save(); drawBar(); drawMap(false); return;
     case 'mapquick': mapCtx.quick = !mapCtx.quick; mapCtx.type = 'c'; mapCtx.flash = ''; drawBar(); drawMap(false); return;
@@ -1246,6 +1420,7 @@ document.addEventListener('click', e => {
     case 'mapgo': { const x = mapCtx.results?.[+v]; if (x?.lat){ mapCtx.map.setView([x.lat, x.lng], 16); mapCtx.search = false; drawInfo(); } return; }
     case 'maptgtclear': mapCtx.target = null; drawMap(false); return;
     case 'gpstoggle': db.settings.gps = !db.settings.gps; save(); render(); return;
+    case 'autonext': db.settings.autoNext = !db.settings.autoNext; save(); render(); return;
     // ゴルフ場・コース構成
     case 'clubadd': {
       const name = $('#newCourse').value.trim(); if (!name) return;
