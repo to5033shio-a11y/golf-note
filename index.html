@@ -1361,7 +1361,7 @@ function finishRound(){
    Firebase の公開用の設定値（秘密の値ではありません。データはセキュリティルールで本人だけが読み書きできます）。
    クラウドには users/{ログインした人のID}/clubs/{ゴルフ場} として、コース構成とグリーン位置などを保存する。
    db.sync = { email, uid, rt（ログインを続けるための値）, last（最終同期）, h:{名前:内容の要約}, u:{名前:更新時刻}, dead:{名前:削除時刻} } */
-const FB = { apiKey: '', projectId: '' };
+const FB = { apiKey: 'AIzaSyCnfkPvnFFoyPIpsqz63owWJ8b17i5B7wo', projectId: 'golf-note' };
 const cloudOn = () => !!(FB.apiKey && FB.projectId);
 const cloud = { status: '', err: false, syncing: false, pending: false, timer: null, tok: null, exp: 0 };
 
