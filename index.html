@@ -148,6 +148,18 @@ table.ct th:nth-child(2){width:45%}
 .types .chip{position:relative;padding:6px 2px;font-size:12px;white-space:nowrap}
 .types .chip.has::after{content:'';position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
 .types .chip.on.has::after{background:#fff}
+/* ティー・グリーンの切り替え */
+.chip.xs{min-height:30px;min-width:0;padding:2px 10px;font-size:12px;border-radius:8px;position:relative}
+.vars{margin-top:6px;align-items:center;gap:4px}
+.vars>.sub,.vsel>.sub,.addv>.sub{font-size:11px;margin-right:2px}
+.vars .chip.has::after{content:'';position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.vars .chip.on.has::after{background:#fff}
+.vrow{display:flex;flex-direction:column;gap:4px;margin-bottom:6px}
+.vsel{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.vsel .chip.none{opacity:.55}
+.addv{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:6px}
+.vlist{margin:8px 0 4px}
+.pin .k-t.dim{opacity:.6;min-width:22px;height:20px;font-size:10px}
 .mapwrap{flex:1;position:relative;min-height:200px;display:flex}
 .map{flex:1;background:#2b2b28}
 .compass{position:absolute;left:10px;top:10px;z-index:500;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 6px;border:0;border-radius:12px;background:rgba(11,11,11,.62);color:#fff;font:700 11px/1.2 system-ui,sans-serif}
@@ -294,18 +306,44 @@ const DEFAULT_PARS = [4,4,3,4,5,4,3,4,5, 4,4,3,4,5,4,3,4,5];
 const CLUB_CANDIDATES = ['1W','2W','3W','4W','5W','7W','9W','2U','3U','4U','5U','6U','3I','4I','5I','6I','7I','8I','9I','PW','AW','GW','SW','LW','PT'];
 const DEFAULT_BAG = ['1W','3W','5W','4U','5I','6I','7I','8I','9I','PW','AW','SW','PT'];
 const isPutter = c => /^(PT|パター|putter)$/i.test(c);
+// ティー・グリーンの呼び名（データを読み込む前に必要）
+const DEF_TEE = 'レギュラー', DEF_GREEN = 'メイン';
+const TEE_PRESETS = ['チャンピオン', 'バック', 'レギュラー', 'フロント', 'シニア', 'レディース'];
+const GREEN_PAIRS = ['A/B', '左/右', 'ベント/高麗'];
 
 let db = load();
 const ui = { tab: 'round', hole: 0, detail: null, range: 10, newHoles: 18, newFront: 'out', newBack: 'in', clubOpen: null, autoDone: new Set(), autoMsg: null };
 
 /* ゴルフ場のデータ
-   db.clubs[ゴルフ場名] = { nines: [ { id, name, holes: [ { par, c, f, b, t } ×9 ] } ] }
-   nines は9ホール単位のコース（OUT/IN、東/中/西 など）。c=グリーン中央 f=手前 b=奥 t=ティー、各 [緯度, 経度] */
+   db.clubs[ゴルフ場名] = { nines: [ { id, name, holes: [ { par, ts, gs, aims, hz, memo } ×9 ] } ], tees: [ティー名…], greens: [グリーン名…] }
+   nines は9ホール単位のコース（OUT/IN、東/中/西 など）。
+   ティー・グリーンは複数持てる：ts = { ティー名: [緯度, 経度] }、gs = { グリーン名: { c:中央, f:手前, b:奥 } }
+   tees・greens はそのゴルフ場の呼び名の一覧（長いティーから順）。グリーンが1つなら greens = ['メイン'] */
 function nineStart(name){ return name === 'IN' ? 10 : 1; }   // 表示上のホール番号（INは10〜18番）
 function makeNine(id, name, pars){ return { id, name, holes: pars.map(par => ({ par })) }; }
 function newClub(count){
-  if (count <= 2) return { nines: [makeNine('out', 'OUT', DEFAULT_PARS.slice(0, 9)), ...(count === 2 ? [makeNine('in', 'IN', DEFAULT_PARS.slice(9))] : [])] };
-  return { nines: Array.from({ length: count }, (_, i) => makeNine(uid() + i, String.fromCharCode(65 + i) + 'コース', DEFAULT_PARS.slice(0, 9))) };
+  const C = count <= 2 ? { nines: [makeNine('out', 'OUT', DEFAULT_PARS.slice(0, 9)), ...(count === 2 ? [makeNine('in', 'IN', DEFAULT_PARS.slice(9))] : [])] }
+    : { nines: Array.from({ length: count }, (_, i) => makeNine(uid() + i, String.fromCharCode(65 + i) + 'コース', DEFAULT_PARS.slice(0, 9))) };
+  return normClub(C);
+}
+// 古い形式（ティー1つ・グリーン1つ：t / c f b）を、ティー名・グリーン名つきの形に直し、呼び名の一覧をそろえる
+function normClub(C){
+  const names = x => Array.isArray(x) ? x.filter(s => typeof s === 'string' && s) : [];
+  const tees = new Set(names(C.tees)), greens = new Set(names(C.greens));
+  // 名前のない古い登録は「レギュラー」（なければ最初のティー）と、最初のグリーンのものとみなす
+  const dT = tees.has(DEF_TEE) ? DEF_TEE : [...tees][0] || DEF_TEE, dG = [...greens][0] || DEF_GREEN;
+  for (const n of C.nines) for (const H of n.holes){
+    if (H.t){ (H.ts ??= {})[dT] = H.t; }
+    if (H.c || H.f || H.b){ const g = (H.gs ??= {})[dG] ??= {}; for (const k of ['c', 'f', 'b']) if (H[k]) g[k] = H[k]; }
+    delete H.t; delete H.c; delete H.f; delete H.b;
+    Object.keys(H.ts || {}).forEach(k => tees.add(k));
+    Object.keys(H.gs || {}).forEach(k => greens.add(k));
+  }
+  // 「メイン」は1グリーンのときの仮の名前。ほかのグリーン名があって使われていなければ外す
+  if (greens.size > 1 && greens.has(DEF_GREEN) && !C.nines.some(n => n.holes.some(H => H.gs?.[DEF_GREEN]))) greens.delete(DEF_GREEN);
+  C.tees = tees.size ? [...tees] : [DEF_TEE];
+  C.greens = greens.size ? [...greens] : [DEF_GREEN];
+  return C;
 }
 
 // 古い形式のデータも読めるように足りない項目を補う
@@ -339,10 +377,17 @@ function normalize(d){
     r.nineNames ??= r.nines.map(id => id === 'out' ? 'OUT' : id === 'in' ? 'IN' : id);
     if (!d.clubs[r.club]) d.clubs[r.club] = newClub(2);
   }
+  for (const C of Object.values(d.clubs)) normClub(C);
   return d;
 }
 function load(){
-  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.rounds)) return normalize(d); } catch(e){}
+  const raw = localStorage.getItem(KEY);
+  try { const d = JSON.parse(raw); if (d && Array.isArray(d.rounds)) return normalize(d); }
+  catch(e){
+    // 読み込みに失敗しても、元のデータは消えないように別の名前で残しておく
+    console.error(e);
+    if (raw) try { localStorage.setItem(KEY + '.backup', raw); } catch(e2){}
+  }
   return normalize({ rounds: [] });
 }
 function save(){
@@ -427,8 +472,17 @@ function nineSelector(){
   if (!ids.includes(ui.newBack)) ui.newBack = ids.find(id => id !== ui.newFront) ?? ids[0];
   const row = (label, key) => `<div class="field"><span>${label}</span><div class="seg wrap">${club.nines.map(n =>
     `<button class="chip ${ui[key] === n.id ? 'on' : ''}" data-act="pick" data-k="${key}" data-v="${esc(n.id)}">${esc(n.name)}</button>`).join('')}</div></div>`;
+  // ティー・グリーンが複数あるゴルフ場は、今日使うものを選ぶ（ティーは前回このゴルフ場で選んだもの）
+  if (!club.tees.includes(ui.newTee)){
+    const last = db.rounds.filter(r => r.club === name && r.tee).sort((a, b) => b.created - a.created)[0]?.tee;
+    ui.newTee = club.tees.includes(last) ? last : club.tees.includes(DEF_TEE) ? DEF_TEE : club.tees[0];
+  }
+  if (!club.greens.includes(ui.newGreen)) ui.newGreen = club.greens[0];
+  const vrow = (label, key, list) => list.length > 1 ? `<div class="field"><span>${label}</span><div class="seg wrap">${list.map(nm =>
+    `<button class="chip ${ui[key] === nm ? 'on' : ''}" data-act="pick" data-k="${key}" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}</div></div>` : '';
   return (name && !known ? `<p class="hint" style="margin:0 0 10px">新しいゴルフ場として登録します（OUT・INの18ホール）。27ホール以上のゴルフ場は、先に「設定」タブで登録してください。</p>` : '')
-    + row(ui.newHoles === 18 ? '前半' : 'コース', 'newFront') + (ui.newHoles === 18 ? row('後半', 'newBack') : '');
+    + row(ui.newHoles === 18 ? '前半' : 'コース', 'newFront') + (ui.newHoles === 18 ? row('後半', 'newBack') : '')
+    + vrow('ティー', 'newTee', club.tees) + vrow('グリーン', 'newGreen', club.greens);
 }
 
 function stepperMini(label, key, v){
@@ -633,9 +687,10 @@ function viewSettings(){
           <button class="secondary" data-act="mapedit" data-club="${ec}">地図で登録</button>
           <button class="icon-btn" data-act="clubopen" data-club="${ec}" aria-label="${ec}のコース構成を${open ? '閉じる' : '編集'}">${open ? '▴' : '▾'}</button></div>
         ${open ? `<div class="nine-list">${C.nines.map(n => `<div class="bag-row sub-row">
-            <span class="nm">${esc(n.name)} <span class="sub">Par${n.holes.reduce((a, g) => a + g.par, 0)}・登録 ${n.holes.filter(g => g.c).length}/9</span></span>
+            <span class="nm">${esc(n.name)} <span class="sub">Par${n.holes.reduce((a, g) => a + g.par, 0)}・登録 ${n.holes.filter(anyGreen).length}/9</span></span>
             <button class="icon-btn" data-act="ninerename" data-club="${ec}" data-v="${esc(n.id)}" aria-label="${esc(n.name)}の名前を変える">✎</button>
             <button class="icon-btn" data-act="ninedel" data-club="${ec}" data-v="${esc(n.id)}" ${C.nines.length <= 1 ? 'disabled' : ''} aria-label="${esc(n.name)}を削除">✕</button></div>`).join('')}
+          ${variantList(c, 'tee')}${variantList(c, 'green')}
           <div class="row-btns"><button class="secondary" data-act="hiopen" data-club="${ec}">攻略メモ・ホール別成績</button></div>
           <div class="row-btns"><button class="secondary" data-act="nineadd" data-club="${ec}">＋9ホールを追加</button>
           <button class="danger-link" data-act="clubdel" data-club="${ec}" style="margin-left:auto">ゴルフ場を削除</button></div>
@@ -678,6 +733,20 @@ function viewSettings(){
   </section>`;
 }
 
+// 設定のゴルフ場欄：ティー・グリーンの一覧（名前の変更・削除）
+function variantList(club, kind){
+  const C = db.clubs[club], list = kind === 'tee' ? C.tees : C.greens, ec = esc(club);
+  const label = kind === 'tee' ? 'ティー' : 'グリーン';
+  const cnt = nm => C.nines.reduce((a, n) => a + n.holes.filter(H => kind === 'tee' ? H.ts?.[nm] : H.gs?.[nm]?.c).length, 0);
+  const tot = C.nines.length * 9;
+  if (kind === 'green' && list.length < 2)
+    return `<p class="hint">グリーンが2つ（A・Bなど）あるゴルフ場は、「地図で登録」のグリーン中央の画面から追加できます。</p>`;
+  return `<div class="vlist"><div class="sub">${label}${kind === 'tee' ? '（追加は「地図で登録」→「ティー」から）' : ''}</div>${list.map(nm => `<div class="bag-row sub-row">
+      <span class="nm">${esc(nm)}${label} <span class="sub">登録 ${cnt(nm)}/${tot}</span></span>
+      <button class="icon-btn" data-act="${kind}ren" data-club="${ec}" data-v="${esc(nm)}" aria-label="${esc(nm)}${label}の名前を変える">✎</button>
+      <button class="icon-btn" data-act="${kind}del" data-club="${ec}" data-v="${esc(nm)}" ${list.length <= 1 ? 'disabled' : ''} aria-label="${esc(nm)}${label}を削除">✕</button></div>`).join('')}</div>`;
+}
+
 function viewDetail(){
   const r = db.rounds.find(x => x.id === ui.detail);
   if (!r) return '';
@@ -705,8 +774,10 @@ function viewHoleInfo(){
   const { club, nine, hn } = ui.holeInfo;
   const C = db.clubs[club], n = nineOf(club, nine);
   if (!C || !n) return '';
-  const g = n.holes[hn - 1], no = nineStart(n.name) + hn - 1, ec = esc(club);
-  const yd = g.t && g.c ? ` ・ ${fmtY(distY(g.t, g.c))}y` : '';
+  const R = n.holes[hn - 1], g = geoOf(club, nine, hn, selFor(club)), no = nineStart(n.name) + hn - 1, ec = esc(club);
+  // ヤード：ティーごと（ティーが1つなら数字だけ）
+  const tys = g.c ? C.tees.filter(nm => R.ts?.[nm]).map(nm => `${C.tees.length > 1 ? esc(nm) + ' ' : ''}${fmtY(distY(R.ts[nm], g.c))}y`) : [];
+  const yd = (tys.length ? ` ・ ${tys.join('・')}` : '') + (C.greens.length > 1 && g.green ? `（${esc(g.green)}グリーン）` : '');
   const aims = g.aims || [], hd = holeHeading(club, nine, hn), tee = teeOf(club, nine, hn);
   return `<div class="sheet-bg" data-act="hiclose"></div>
   <div class="sheet-body" role="dialog" aria-label="ホール情報">
@@ -719,7 +790,7 @@ function viewHoleInfo(){
       <button class="nav-btn sm" data-act="hihole" data-d="1" ${moveHole(club, nine, hn, 1) ? '' : 'disabled'} aria-label="次のホール">›</button>
     </div>
     <h3 style="margin-top:14px">攻略メモ</h3>
-    <textarea id="memo" rows="4" maxlength="1000" placeholder="例：ティーショットは左のバンカー手前まで。右はOB。グリーンは奥から下りが速い。">${esc(g.memo || '')}</textarea>
+    <textarea id="memo" rows="4" maxlength="1000" placeholder="例：ティーショットは左のバンカー手前まで。右はOB。グリーンは奥から下りが速い。">${esc(R.memo || '')}</textarea>
     <h3 style="margin-top:14px">狙いどころ</h3>
     ${aims.length ? aims.map(a => `<div class="cl"><span>🎯 ${esc(a.label)}</span><span class="sub" style="margin-left:auto">${[g.t ? `ティーから${fmtY(distY(g.t, a.p))}y` : '', g.c ? `グリーンまで${fmtY(distY(a.p, g.c))}y` : ''].filter(Boolean).join('・')}</span></div>`).join('')
       : '<p class="sub" style="margin:0">まだありません。地図の上に「ここに置く」「この木の左」などの目印を置けます。</p>'}
@@ -743,8 +814,8 @@ function holeHistory(club, nine, hn){
   hs.forEach(h => { if (h.clubs[0]) cnt[h.clubs[0]] = (cnt[h.clubs[0]] || 0) + 1; });
   const tee = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([c, k]) => `${esc(c)} ${k}回`).join('・');
   // ティーショット後の残り距離（2打目を打った場所からグリーン中央まで）
-  const gc = nineOf(club, nine)?.holes[hn - 1]?.c;
-  const rem = gc ? hs.filter(h => h.par >= 4 && h.pos[1]).map(h => distY([h.pos[1].lat, h.pos[1].lng], gc)) : [];
+  // そのラウンドで使ったグリーンまでで測る
+  const rem = list.filter(({ h }) => h.par >= 4 && h.pos[1]).map(({ r, h }) => { const gc = holeGeo(r, h)?.c; return gc ? distY([h.pos[1].lat, h.pos[1].lng], gc) : null; }).filter(x => x != null);
   const [e, b, p, bo, d] = [s.dist[0], s.dist[1], s.dist[2], s.dist[3], s.dist[4] + s.dist[5]];
   return `<div class="tiles">
       ${tile('平均打数', avg.toFixed(1), `${signed(+(avg - par).toFixed(1))}・ベスト ${best}（${s.holes}回）`)}
@@ -861,8 +932,52 @@ let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() 
 /* ---------- ゴルフ場・コースの参照 ---------- */
 function clubNames(){ return Object.keys(db.clubs); }
 function nineOf(club, id){ return db.clubs[club]?.nines.find(n => n.id === id) || null; }
-function holeGeo(r, h){ return nineOf(r.club, h.nine)?.holes[h.hn - 1] || null; }
-function registeredCount(club){ return (db.clubs[club]?.nines || []).reduce((a, n) => a + n.holes.filter(g => g.c).length, 0); }
+// ホールの位置情報を「選んだティー・グリーン」で見たもの：{ ...ホール, t, c, f, b, tee:ティー名, green:グリーン名 }
+// sel = { tee, green, strict }。strict でなければ、選んだものが未登録のホールでは登録済みの別のティー・グリーンを使う
+function geoOf(club, nine, hn, sel = {}){
+  const C = db.clubs[club], H = nineOf(club, nine)?.holes[hn - 1];
+  if (!H) return null;
+  const ts = H.ts || {}, gs = H.gs || {}, hasG = g => !!(g && (g.c || g.f || g.b));
+  const pick = (list, map, want, ok) => sel.strict ? want
+    : want && ok(map[want]) ? want : list.find(k => ok(map[k])) ?? Object.keys(map).find(k => ok(map[k])) ?? want ?? null;
+  const tn = pick(C.tees, ts, sel.tee, p => !!p), gn = pick(C.greens, gs, sel.green, hasG);
+  const G = (gn != null && gs[gn]) || {};
+  return { ...H, t: (tn != null && ts[tn]) || null, c: G.c || null, f: G.f || null, b: G.b || null, tee: tn, green: gn };
+}
+const roundSel = r => ({ tee: r.tee, green: r.green });
+// ラウンド中のゴルフ場なら、そのラウンドで選んだティー・グリーン
+function selFor(club){ const r = active(); return r && r.club === club ? roundSel(r) : {}; }
+function holeGeo(r, h){ return geoOf(r.club, h.nine, h.hn, roundSel(r)); }
+function rawHole(club, nine, hn){ return nineOf(club, nine)?.holes[hn - 1] || null; }
+// どれかのグリーンの中央（ほかのホールの目印や、地図の初期位置に使う）
+function anyGreen(H){ return Object.values(H?.gs || {}).find(g => g?.c)?.c || null; }
+function registeredCount(club){ return (db.clubs[club]?.nines || []).reduce((a, n) => a + n.holes.filter(anyGreen).length, 0); }
+const multiTee = club => (db.clubs[club]?.tees.length || 0) > 1;
+const multiGreen = club => (db.clubs[club]?.greens.length || 0) > 1;
+// 地図のピンに書く短い名前（BT・RT など）
+const TEE_ABBR = { チャンピオン: 'CT', バック: 'BT', レギュラー: 'RT', フロント: 'FT', シニア: 'ST', レディース: 'LT' };
+const teeAbbr = nm => TEE_ABBR[nm] || nm.slice(0, 2);
+// ティー名を一覧に足す（よくある名前は長いティーから順に並べる）
+function addTeeName(C, nm){
+  if (C.tees.includes(nm)) return;
+  const rk = x => { const i = TEE_PRESETS.indexOf(x); return i < 0 ? 99 : i; };
+  const at = C.tees.findIndex(x => rk(x) > rk(nm));
+  at < 0 || rk(nm) === 99 ? C.tees.push(nm) : C.tees.splice(at, 0, nm);
+}
+// ティー名・グリーン名を変える（ホールの登録とラウンドの記録もそろえる）
+function renameVariant(club, kind, from, to){
+  const C = db.clubs[club], list = kind === 'tee' ? C.tees : C.greens, key = kind === 'tee' ? 'ts' : 'gs';
+  list[list.indexOf(from)] = to;
+  for (const n of C.nines) for (const H of n.holes) if (H[key] && from in H[key]){ H[key][to] = H[key][from]; delete H[key][from]; }
+  for (const r of db.rounds) if (r.club === club && r[kind] === from) r[kind] = to;
+}
+function deleteVariant(club, kind, nm){
+  const C = db.clubs[club], key = kind === 'tee' ? 'ts' : 'gs', k2 = kind === 'tee' ? 'tees' : 'greens';
+  C[k2] = C[k2].filter(x => x !== nm);
+  if (!C[k2].length) C[k2] = [kind === 'tee' ? DEF_TEE : DEF_GREEN];
+  for (const n of C.nines) for (const H of n.holes) if (H[key]) delete H[key][nm];
+}
+const variantUsed = (club, kind, nm) => db.clubs[club].nines.some(n => n.holes.some(H => H[kind === 'tee' ? 'ts' : 'gs']?.[nm]));
 const isStdName = nm => nm === 'OUT' || nm === 'IN';
 // 「12番」「東 3番」のようなホールの呼び方
 function holeName(nm, no){ return isStdName(nm) ? `${no}番` : `${nm} ${no}番`; }
@@ -886,18 +1001,18 @@ function bearingDeg(a, b){
 }
 const DIRS = ['北','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西'];
 const dirName = deg => DIRS[Math.round(deg / 22.5) % 16];
-// ティーの位置：登録したもの。なければ、これまでのラウンドで1打目を打った位置の平均
-function teeOf(club, nine, hn){
-  const g = nineOf(club, nine)?.holes[hn - 1];
+// ティーの位置：登録したもの（選んだティー → ほかのティー）。なければ、これまでのラウンドで1打目を打った位置の平均
+function teeOf(club, nine, hn, sel = selFor(club)){
+  const g = geoOf(club, nine, hn, sel);
   if (g?.t) return g.t;
-  const ps = db.rounds.filter(r => r.club === club).flatMap(r => r.holes)
+  const ps = db.rounds.filter(r => r.club === club && (!sel.tee || !r.tee || r.tee === sel.tee)).flatMap(r => r.holes)
     .filter(h => h.nine === nine && h.hn === hn && h.pos[0] && h.pos[0].acc <= 25).map(h => h.pos[0]);
   if (!ps.length) return null;
   return [ps.reduce((a, p) => a + p.lat, 0) / ps.length, ps.reduce((a, p) => a + p.lng, 0) / ps.length];
 }
 // ホールの向き（ティー → グリーン中央）。分からなければ null
-function holeHeading(club, nine, hn){
-  const g = nineOf(club, nine)?.holes[hn - 1], t = teeOf(club, nine, hn);
+function holeHeading(club, nine, hn, sel = selFor(club)){
+  const g = geoOf(club, nine, hn, sel), t = teeOf(club, nine, hn, sel);
   return g?.c && t && distY(t, g.c) > 50 ? bearingDeg(t, g.c) : null;
 }
 // ハザード：種類 → [名前, 地図での短い表示]
@@ -981,6 +1096,7 @@ function gpsCard(r, h){
   if (!g || !g.c)
     return `<div class="gps line"><span class="sub">このホールのグリーン位置が未登録です</span><button class="link" data-act="mapedit" data-club="${esc(r.club)}" data-nine="${esc(h.nine)}" data-v="${h.hn}">地図で登録 ›</button></div>`;
   return `<div class="gps">
+    ${varRow(r, h, g)}
     <div class="gd">${['f','c','b'].filter(k => g[k]).map(k =>
       `<div class="gi ${k === 'c' ? 'main' : ''}"><div class="sub">${{ f:'手前', c:'中央', b:'奥' }[k]}</div><div class="y" data-g="${k}">–</div></div>`).join('')}</div>
     <div class="hzl" id="hzlist"></div>
@@ -988,8 +1104,20 @@ function gpsCard(r, h){
   </div>`;
 }
 
+// ラウンド中のティー・グリーンの切り替え（ゴルフ場に複数あるときだけ出す）。選ぶとこのラウンドの全ホールに効く
+function varRow(r, h, g){
+  const C = db.clubs[r.club], H = rawHole(r.club, h.nine, h.hn) || {};
+  const part = (kind, list, cur, has) => list.length > 1 ? `<div class="vsel"><span class="sub">${kind === 'tee' ? 'ティー' : 'グリーン'}</span>${list.map(nm =>
+    `<button class="chip xs ${cur === nm ? 'on' : ''} ${has(nm) ? '' : 'none'}" data-act="r${kind}" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}</div>` : '';
+  const html = part('tee', C.tees, g.tee, nm => !!H.ts?.[nm]) + part('green', C.greens, g.green, nm => !!H.gs?.[nm]?.c);
+  // 選んだグリーンがこのホールに無い（1グリーンのホールなど）ときは、ある方を使っていると知らせる
+  const note = r.green && g.green !== r.green && C.greens.length > 1 ? `<div class="sub">このホールは${esc(g.green)}グリーンで測っています</div>` : '';
+  return html ? `<div class="vrow">${html}${note}</div>` : '';
+}
+
 /* ---------- 地図（グリーン登録／距離を測る） ---------- */
-// mapCtx = { map, layer, mode:'edit'|'play', club, nine, hn, type, quick, flash, target, search, results, dragging }
+// mapCtx = { map, layer, mode:'edit'|'play', club, nine, hn, type, quick, flash, target, search, results, dragging, tee, green }
+// tee・green は、登録中ならいま登録しているティー・グリーン、プレー中ならラウンドで選んだもの
 let mapCtx = null;
 const TYPE_NAMES = { c: 'グリーン中央', f: '手前', b: '奥', t: 'ティー', a: '狙いどころ', z: 'バンカー・池' };
 
@@ -1022,7 +1150,10 @@ function openMap(mode, club, nine, hn, type = 'c'){
   L.control.layers(layers, null, { position: 'topright' }).addTo(map);
   map.on('baselayerchange', e => { db.settings.layer = e.name; save(); });
   L.control.zoom({ position: 'bottomright', zoomInTitle: '拡大', zoomOutTitle: '縮小' }).addTo(map);
-  mapCtx = { map, rot, layer: L.layerGroup().addTo(map), mode, club, nine, hn, type, quick: false, flash: '', target: null, search: false, results: [], hzKind: 'bunker', hzPending: null };
+  const C = db.clubs[club], s = selFor(club);
+  const tee = C.tees.includes(s.tee) ? s.tee : C.tees.includes(DEF_TEE) ? DEF_TEE : C.tees[0];
+  const green = C.greens.includes(s.green) ? s.green : C.greens[0];
+  mapCtx = { map, rot, layer: L.layerGroup().addTo(map), mode, club, nine, hn, type, quick: false, flash: '', target: null, search: false, results: [], hzKind: 'bunker', hzPending: null, tee, green };
   map.on('click', onMapClick);
   drawBar(); drawMap(true);
   // まだ1ホールも登録していないゴルフ場は、名前で自動的に場所を探す
@@ -1040,6 +1171,19 @@ function closeMap(){
 }
 function curNine(){ return nineOf(mapCtx.club, mapCtx.nine); }
 function curGeo(){ return curNine()?.holes[mapCtx.hn - 1] || {}; }
+// 地図で見ているホールを、いまのティー・グリーンで見たもの（登録中は選んだものだけ。プレー中は無ければ別のもの）
+function curView(){ return geoOf(mapCtx.club, mapCtx.nine, mapCtx.hn, { tee: mapCtx.tee, green: mapCtx.green, strict: mapCtx.mode === 'edit' }) || {}; }
+const curSel = () => ({ tee: mapCtx.tee, green: mapCtx.green });
+// 登録中のティー・グリーンに位置を書き込む（k = 't' | 'c' | 'f' | 'b'。p が null なら消す）
+function setPt(k, p){
+  const H = curGeo();
+  if (k === 't'){
+    if (p) (H.ts ??= {})[mapCtx.tee] = p; else if (H.ts) delete H.ts[mapCtx.tee];
+    return;
+  }
+  if (p) ((H.gs ??= {})[mapCtx.green] ??= {})[k] = p;
+  else if (H.gs?.[mapCtx.green]){ delete H.gs[mapCtx.green][k]; if (!Object.keys(H.gs[mapCtx.green]).length) delete H.gs[mapCtx.green]; }
+}
 function curName(){ const n = curNine(); return holeName(n.name, nineStart(n.name) + mapCtx.hn - 1); }
 // 次（前）のホールへ。9番の次は次のコースの1番
 function moveHole(club, nine, hn, d){
@@ -1064,7 +1208,7 @@ function onMapClick(e){
   const H = curGeo();
   if (mapCtx.quick){
     // 中央だけ連続登録：置いたらすぐ次のホールへ（地図はそのまま。次のグリーンを続けてタップできる）
-    H.c = p; save();
+    setPt('c', p); save();
     const done = curName();
     if (atEnd(1)) mapCtx.flash = `${done}を登録しました。全ホール終わりです。`;
     else { stepHole(1); mapCtx.flash = `${done}を登録しました。`; }
@@ -1082,7 +1226,7 @@ function onMapClick(e){
     (H.aims ??= []).push({ p, label: label.trim().slice(0, 20) || '狙い' });
     save(); drawMap(false); return;
   }
-  H[mapCtx.type] = p;
+  setPt(mapCtx.type, p);
   save(); drawBar(); drawMap(false);
   // グリーンの点は、置いたら自動でその場所を大きく表示する（ドラッグで微調整しやすくする）
   if (mapCtx.type !== 't' && mapCtx.map.getZoom() < 19) mapCtx.map.setView(p, 19);
@@ -1090,15 +1234,22 @@ function onMapClick(e){
 
 function drawBar(){
   const { mode, club, hn, type, quick } = mapCtx;
-  const n = curNine(), H = curGeo(), ns = db.clubs[club].nines;
+  const n = curNine(), H = curGeo(), V = curView(), C = db.clubs[club], ns = C.nines;
   const no = nineStart(n.name) + hn - 1;
   if (mode !== 'edit'){
-    const hd = holeHeading(club, n.id, hn);
-    $('#mvbar').innerHTML = `<div class="mv-hole"><b>${no}</b>番ホール ${isStdName(n.name) ? '' : esc(n.name)} ・ Par${H.par}${hd != null ? ` ・ ${dirName(hd)}向き` : ''}</div>`;
+    const hd = holeHeading(club, n.id, hn, curSel());
+    const vs = [multiTee(club) && V.tee ? `${esc(V.tee)}ティー` : '', multiGreen(club) && V.green ? `${esc(V.green)}グリーン` : ''].filter(Boolean).join('・');
+    $('#mvbar').innerHTML = `<div class="mv-hole"><b>${no}</b>番ホール ${isStdName(n.name) ? '' : esc(n.name)} ・ Par${H.par}${hd != null ? ` ・ ${dirName(hd)}向き` : ''}${vs ? ` ・ ${vs}` : ''}</div>`;
     return;
   }
+  // 登録するティー・グリーンを選ぶ行（ティーの登録中はティー、グリーンの登録中は2グリーン以上のときだけ）
+  const isG = ['c', 'f', 'b'].includes(type);
+  const vrow = type === 't'
+    ? `<div class="seg wrap vars"><span class="sub">ティー</span>${C.tees.map(nm => `<button class="chip xs ${mapCtx.tee === nm ? 'on' : ''} ${H.ts?.[nm] ? 'has' : ''}" data-act="maptee" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}</div>`
+    : (isG || quick) && C.greens.length > 1
+    ? `<div class="seg wrap vars"><span class="sub">グリーン</span>${C.greens.map(nm => `<button class="chip xs ${mapCtx.green === nm ? 'on' : ''} ${H.gs?.[nm]?.c ? 'has' : ''}" data-act="mapgreen" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}</div>` : '';
   $('#mvbar').innerHTML = `
-    ${ns.length > 1 ? `<div class="nines">${ns.map(x => `<button class="chip sm ${x.id === n.id ? 'on' : ''}" data-act="mapnine" data-v="${esc(x.id)}">${esc(x.name)}<small> ${x.holes.filter(g => g.c).length}/9</small></button>`).join('')}</div>` : ''}
+    ${ns.length > 1 ? `<div class="nines">${ns.map(x => `<button class="chip sm ${x.id === n.id ? 'on' : ''}" data-act="mapnine" data-v="${esc(x.id)}">${esc(x.name)}<small> ${x.holes.filter(anyGreen).length}/9</small></button>`).join('')}</div>` : ''}
     <div class="row">
       <button class="nav-btn sm" data-act="maphole" data-d="-1" ${atEnd(-1) ? 'disabled' : ''} aria-label="前のホール">‹</button>
       <div class="mv-hole"><b>${no}</b>番</div>
@@ -1106,13 +1257,14 @@ function drawBar(){
       <button class="nav-btn sm" data-act="maphole" data-d="1" ${atEnd(1) ? 'disabled' : ''} aria-label="次のホール">›</button>
     </div>
     ${quick ? '' : `<div class="seg wide types">${Object.entries({ c: '中央', f: '手前', b: '奥', t: 'ティー', a: '狙い', z: 'ハザード' }).map(([k, t]) =>
-      `<button class="chip sm ${type === k ? 'on' : ''} ${(k === 'z' ? H.hz?.length : k === 'a' ? H.aims?.length : H[k]) ? 'has' : ''}" data-act="maptype" data-v="${k}" aria-label="${TYPE_NAMES[k]}">${t}</button>`).join('')}</div>`}`;
+      `<button class="chip sm ${type === k ? 'on' : ''} ${(k === 'z' ? H.hz?.length : k === 'a' ? H.aims?.length : V[k]) ? 'has' : ''}" data-act="maptype" data-v="${k}" aria-label="${TYPE_NAMES[k]}">${t}</button>`).join('')}</div>`}
+    ${vrow}`;
 }
 
 function drawMap(fit){
   const { layer, mode } = mapCtx;
   layer.clearLayers();
-  const H = curGeo(), n = curNine();
+  const H = curView(), R = curGeo(), n = curNine(), C = db.clubs[mapCtx.club];
   const pin = (p, cls, text, onDrag) => {
     const m = L.marker(p, { icon: L.divIcon({ className: 'pin', html: `<span class="${cls}">${text}</span>`, iconSize: [0, 0] }),
                             draggable: !!onDrag, keyboard: false, interactive: !!onDrag }).addTo(layer);
@@ -1129,14 +1281,19 @@ function drawMap(fit){
 
   if (mode === 'edit'){
     // 他のホールのグリーンも薄く表示（同じコースは番号、別コースはコース名つき）
-    for (const x of db.clubs[mapCtx.club].nines) x.holes.forEach((g, i) => {
-      if (!g.c || (x.id === n.id && i + 1 === mapCtx.hn)) return;
-      pin(g.c, x.id === n.id ? 'other' : 'other other2', esc(shortLabel(x.name, i + 1)));
+    for (const x of C.nines) x.holes.forEach((g, i) => {
+      if (x.id === n.id && i + 1 === mapCtx.hn) return;
+      for (const G of Object.values(g.gs || {})) if (G.c) pin(G.c, x.id === n.id ? 'other' : 'other other2', esc(shortLabel(x.name, i + 1)));
     });
+    // このホールの、いま登録していないティー・グリーンは薄く表示（どれを選んでいるか分かるように）
+    for (const [nm, p] of Object.entries(R.ts || {})) if (nm !== mapCtx.tee && p) pin(p, 'k-t dim', esc(teeAbbr(nm)));
+    for (const [nm, G] of Object.entries(R.gs || {})) if (nm !== mapCtx.green && G.c) pin(G.c, 'other', esc(label + nm));
     if (H.t && H.c) line(H.t, H.c);
-    const setter = k => p => { H[k] = p; save(); drawBar(); drawMap(false); };
+    const setter = k => p => { setPt(k, p); save(); drawBar(); drawMap(false); };
+    const gl = C.greens.length > 1 ? mapCtx.green : '';
     for (const k of ['t', 'f', 'b', 'c'])
-      if (H[k]) pin(H[k], `k-${k}${!mapCtx.quick && mapCtx.type === k ? ' sel' : ''}`, { t: 'T', f: '手', b: '奥', c: esc(label) }[k], setter(k));
+      if (H[k]) pin(H[k], `k-${k}${!mapCtx.quick && mapCtx.type === k ? ' sel' : ''}`,
+        { t: C.tees.length > 1 ? esc(teeAbbr(mapCtx.tee)) : 'T', f: '手', b: '奥', c: esc(label + gl) }[k], setter(k));
     (H.aims || []).forEach(a => pin(a.p, 'aim', '🎯' + esc(a.label), p => { a.p = p; save(); drawMap(false); }));
     (H.hz || []).forEach(z => {
       if (z.b) L.polyline([z.f, z.b], { className: 'hzline', interactive: false }).addTo(layer);
@@ -1152,14 +1309,16 @@ function drawMap(fit){
     const f0 = freshFix(), from = f0 ? [f0.lat, f0.lng] : H.t;
     (H.aims || []).forEach(a => pin(a.p, 'aim', `🎯${esc(a.label)}${from ? ' ' + fmtY(distY(from, a.p)) + 'y' : ''}`));
     // ハザードは前にあるものだけ、手前・越えまでの距離つきで
-    hazardsAhead(H, from || teeOf(mapCtx.club, n.id, mapCtx.hn)).forEach(x => {
+    hazardsAhead(H, from || teeOf(mapCtx.club, n.id, mapCtx.hn, curSel())).forEach(x => {
       if (x.z.b) L.polyline([x.z.f, x.z.b], { className: 'hzline', interactive: false }).addTo(layer);
       pin(x.z.f, `hz hz-${x.z.k}`, `${HZ[x.z.k][1]} ${fmtY(x.f)}`);
       if (x.z.b) pin(x.z.b, `hz hz-${x.z.k}`, `越${fmtY(x.b)}`);
     });
+    // もう一方のグリーンは薄く（使っていないグリーンの位置も分かるように）
+    for (const [nm, G] of Object.entries(R.gs || {})) if (nm !== H.green && G.c) pin(G.c, 'other', esc(nm));
     if (H.f) pin(H.f, 'k-f', '手');
     if (H.b) pin(H.b, 'k-b', '奥');
-    if (H.c) pin(H.c, 'k-c', esc(label));
+    if (H.c) pin(H.c, 'k-c', esc(label + (C.greens.length > 1 && H.green ? H.green : '')));
     const f = freshFix(), me = f ? [f.lat, f.lng] : null;
     if (me){ L.circle(me, { radius: f.acc, className: 'acc', interactive: false }).addTo(layer); pin(me, 'me', ''); }
     const T = mapCtx.target;
@@ -1177,7 +1336,7 @@ function drawMap(fit){
 
 // プレー中は、ティーが下・グリーンが上になるように地図を回す（「北が上」にもできる）
 function mapHeading(){
-  return mapCtx.rot && !db.settings.northUp ? holeHeading(mapCtx.club, mapCtx.nine, mapCtx.hn) : null;
+  return mapCtx.rot && !db.settings.northUp ? holeHeading(mapCtx.club, mapCtx.nine, mapCtx.hn, curSel()) : null;
 }
 function applyBearing(){
   if (!mapCtx.rot) return;
@@ -1187,7 +1346,7 @@ function applyBearing(){
 function drawCompass(){
   const el = $('#compass'); if (!el) return;
   const b = mapCtx.rot ? mapCtx.map.getBearing() : 0;      // 画面の上から時計回りに何度の方向が北か
-  const hd = mapCtx.mode === 'play' ? holeHeading(mapCtx.club, mapCtx.nine, mapCtx.hn) : null;
+  const hd = mapCtx.mode === 'play' ? holeHeading(mapCtx.club, mapCtx.nine, mapCtx.hn, curSel()) : null;
   el.innerHTML = `<svg viewBox="-20 -20 40 40" aria-hidden="true" style="transform:rotate(${b}deg)">
       <circle r="19" class="cr"/><polygon points="0,-14 5,0 -5,0" class="cn"/><polygon points="0,14 5,0 -5,0" class="cs"/><text y="-7" class="ct">N</text></svg>
     ${mapCtx.mode === 'play' ? `<span class="cl1">${hd != null ? dirName(hd) + '向き' : '向き不明'}</span><span class="cl2">${db.settings.northUp || hd == null ? '北が上' : 'ホールが上'}</span>` : ''}`;
@@ -1195,8 +1354,10 @@ function drawCompass(){
 
 function fitMap(){
   const { map, mode } = mapCtx;
-  const H = curGeo(), n = curNine();
+  const H = curView(), R = curGeo(), n = curNine();
   const pts = ['t', 'f', 'c', 'b'].map(k => H[k]).filter(Boolean);
+  // 選んだティー・グリーンがまだ無ければ、このホールに登録済みのほかのティー・グリーンで合わせる
+  if (pts.length < 2) pts.push(...Object.values(R.ts || {}), ...Object.values(R.gs || {}).flatMap(G => ['f', 'c', 'b'].map(k => G[k])).filter(Boolean));
   const f = freshFix();
   if (mode === 'play' && f && H.c && distY([f.lat, f.lng], H.c) < 700) pts.push([f.lat, f.lng]);
   if (pts.length > 1){
@@ -1208,13 +1369,13 @@ function fitMap(){
     const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
     const sz = map.getSize(), du = Math.max(u1 - u0, 20), dv = Math.max(v1 - v0, 20);
     let z = Math.log2(156543.03 * cl * Math.min((sz.x - 80) / du, (sz.y - 90) / dv));
-    z = Math.min(19, Math.floor(z * 4) / 4);
+    z = Number.isFinite(z) ? Math.min(19, Math.floor(z * 4) / 4) : 17;   // 地図の大きさがまだ0のときなど
     const um = (u0 + u1) / 2, vm = (v0 + v1) / 2, x = um * cs - vm * sn, y = um * sn + vm * cs;
     return map.setView([lat0 + y / k, lng0 + x / (k * cl)], z);
   }
   if (pts.length === 1) return map.setView(pts[0], 18);
-  const near = n.holes[mapCtx.hn - 2]?.c || n.holes[mapCtx.hn]?.c
-            || db.clubs[mapCtx.club].nines.flatMap(x => x.holes).find(g => g.c)?.c;
+  const near = anyGreen(n.holes[mapCtx.hn - 2]) || anyGreen(n.holes[mapCtx.hn])
+            || anyGreen(db.clubs[mapCtx.club].nines.flatMap(x => x.holes).find(anyGreen));
   if (near) return map.setView(near, 17);
   if (f) return map.setView([f.lat, f.lng], 17);
   map.setView([36.2, 138.2], 5);
@@ -1222,7 +1383,8 @@ function fitMap(){
 
 function drawInfo(){
   const { mode, type, target, search, results, quick, flash } = mapCtx;
-  const H = curGeo();
+  // V：登録中のティー・グリーンそのもの、H：距離の表示用（未登録なら別のティー・グリーンで代用）
+  const V = curView(), H = geoOf(mapCtx.club, mapCtx.nine, mapCtx.hn, curSel()) || {}, R = curGeo(), C = db.clubs[mapCtx.club];
   let html;
   if (search){
     html = `<div class="add-row" style="margin:0"><input id="mapq" placeholder="ゴルフ場の名前 または 住所" autocomplete="off"><button class="secondary" data-act="mapsearch">検索</button></div>
@@ -1235,7 +1397,7 @@ function drawInfo(){
       <div class="row-btns"><button class="secondary" data-act="mapquick">連続登録をやめる</button>
       <span class="sub" style="margin-left:auto">位置の微調整は、やめた後にピンをドラッグ</span></div>`;
   } else if (mode === 'edit' && type === 'z'){
-    const hz = H.hz || [], fromT = H.t || teeOf(mapCtx.club, mapCtx.nine, mapCtx.hn);
+    const hz = H.hz || [], fromT = H.t || teeOf(mapCtx.club, mapCtx.nine, mapCtx.hn, curSel());
     html = `<div class="seg wrap" style="margin-bottom:6px">${Object.entries(HZ).map(([k, [nm]]) =>
         `<button class="chip sm ${mapCtx.hzKind === k ? 'on' : ''}" data-act="hzkind" data-v="${k}">${nm}</button>`).join('')}</div>
       ${mapCtx.hzPending
@@ -1250,9 +1412,18 @@ function drawInfo(){
       ${aims.map((a, i) => `<div class="bag-row"><span class="nm">🎯 ${esc(a.label)} <span class="sub">${[H.t ? `ティーから${fmtY(distY(H.t, a.p))}y` : '', H.c ? `グリーンまで${fmtY(distY(a.p, H.c))}y` : ''].filter(Boolean).join('・')}</span></span>
         <button class="icon-btn" data-act="aimdel" data-v="${i}" aria-label="${esc(a.label)}を消す">✕</button></div>`).join('')}`;
   } else if (mode === 'edit'){
-    const t = H.t && H.c ? `　ティー→中央 ${fmtY(distY(H.t, H.c))}y` : '';
-    html = `<div>地図をタップして<b>「${TYPE_NAMES[type]}」</b>を置きます。置くと自動で拡大するので、ピンをドラッグして微調整してください。${t}</div>
-      <div class="row-btns">${H[type] ? `<button class="danger-link" data-act="mapclear">「${TYPE_NAMES[type]}」を消す</button>` : ''}
+    const isT = type === 't', mg = C.greens.length > 1;
+    const what = isT ? `${mapCtx.tee}ティー` : mg ? `${mapCtx.green}グリーンの${TYPE_NAMES[type].replace("グリーン", "")}` : TYPE_NAMES[type];
+    // 各ティーから（選んでいるグリーンの）中央までの距離
+    const gc = H.c, yds = gc ? C.tees.filter(nm => R.ts?.[nm]).map(nm => `${C.tees.length > 1 ? esc(nm) + ' ' : 'ティー→中央 '}${fmtY(distY(R.ts[nm], gc))}y`).join('・') : '';
+    const more = isT
+      ? `<div class="addv"><span class="sub">ティーを追加：</span>${TEE_PRESETS.filter(x => !C.tees.includes(x)).map(x => `<button class="chip xs" data-act="teeadd" data-v="${x}">＋${x}</button>`).join('')}<button class="chip xs" data-act="teeadd" data-v="">＋その他</button></div>`
+      : !mg ? `<div class="addv"><span class="sub">グリーンが2つあるゴルフ場：</span>${GREEN_PAIRS.map(x => `<button class="chip xs" data-act="greenpair" data-v="${x}">${x.replace('/', '・')}</button>`).join('')}<button class="chip xs" data-act="greenpair" data-v="">その他</button></div>`
+      : '';
+    html = `<div>地図をタップして<b>「${esc(what)}」</b>を置きます。置くと自動で拡大するので、ピンをドラッグして微調整してください。${yds ? `<span class="sub">　${yds}</span>` : ''}</div>
+      ${flash ? `<div class="flash">${esc(flash)}</div>` : ''}
+      ${more}
+      <div class="row-btns">${V[type] ? `<button class="danger-link" data-act="mapclear">「${esc(what)}」を消す</button>` : ''}
       <button class="link" data-act="mapquick">中央だけ連続で登録</button>
       ${atEnd(1) ? '' : `<button class="secondary" data-act="maphole" data-d="1" style="margin-left:auto">次のホールへ ›</button>`}</div>`;
   } else {
@@ -1330,7 +1501,9 @@ function startRound(){
     nine: n.id, hn: i + 1, no: nineStart(n.name) + i, par: g.par,
     strokes: null, putts: null, fw: null, ob: 0, pen: 0, sand: 0, clubs: [], pos: [], penAt: [] })));
   const r = { id: uid(), created: Date.now(), date: $('#f-date').value || today(), club: name, course: name,
-              nines: nines.map(n => n.id), nineNames: nines.map(n => n.name), done: false, holes, order: holes.map((_, i) => i) };
+              nines: nines.map(n => n.id), nineNames: nines.map(n => n.name), done: false, holes, order: holes.map((_, i) => i),
+              tee: club.tees.includes(ui.newTee) ? ui.newTee : club.tees.includes(DEF_TEE) ? DEF_TEE : club.tees[0],
+              green: club.greens.includes(ui.newGreen) ? ui.newGreen : club.greens[0] };
   db.rounds.push(r); db.activeId = r.id; ui.hole = 0;
   save(); render(); scrollTo(0, 0);
 }
@@ -1353,7 +1526,7 @@ function finishRound(){
   if (left && !confirm(`未入力のホールが${left}ホールあります。このまま保存しますか？`)) return;
   r.done = true; db.activeId = null;
   // ラウンド中に直した Par をゴルフ場の登録にも反映する
-  for (const h of r.holes){ const g = holeGeo(r, h); if (g) g.par = h.par; }
+  for (const h of r.holes){ const g = rawHole(r.club, h.nine, h.hn); if (g) g.par = h.par; }
   save(); ui.tab = 'history'; ui.detail = r.id; render(); scrollTo(0, 0);
 }
 
@@ -1451,8 +1624,11 @@ async function fsFetch(path, opt = {}){
 }
 
 // クラウドのゴルフ場を取り込む。コースのIDが違っても名前が同じなら同じコースとみなし、ラウンドの記録もつなぎ直す
-function adoptClub(name, nines, fill){
+function adoptClub(name, nines, fill, meta){
   const L = db.clubs[name];
+  // 古い形式で届いたもの（ティー・グリーンの名前なし）は、こちらの名前の一覧に合わせて直してから使う
+  const RC = normClub({ nines, tees: meta?.tees || L?.tees, greens: meta?.greens || L?.greens });
+  const mergeHole = (l, g) => ({ ...l, ...g, ts: { ...l.ts, ...g.ts }, gs: { ...l.gs, ...g.gs } });
   if (L) for (const ln of L.nines){
     const rn = nines.find(n => n.id === ln.id) || nines.find(n => n.name === ln.name);
     if (rn){
@@ -1460,11 +1636,17 @@ function adoptClub(name, nines, fill){
         r.nines = r.nines.map(x => x === ln.id ? rn.id : x);
         r.holes.forEach(h => { if (h.nine === ln.id) h.nine = rn.id; });
       }
-      if (fill) rn.holes = rn.holes.map((g, i) => ({ ...ln.holes[i], ...g }));   // 初回だけ、こちらにしかない登録を足す
+      if (fill) rn.holes = rn.holes.map((g, i) => mergeHole(ln.holes[i], g));   // 初回だけ、こちらにしかない登録を足す
+      // 古いアプリが書いたもの（ティー・グリーンを1つずつしか持てない）なら、こちらにしかないティー・グリーンは残す
+      else if (!meta) rn.holes = rn.holes.map((g, i) => ({ ...g, ts: { ...ln.holes[i]?.ts, ...g.ts }, gs: { ...ln.holes[i]?.gs, ...g.gs } }));
     } else if (fill || db.rounds.some(r => r.club === name && r.nines.includes(ln.id))) nines.push(ln);
   }
-  db.clubs[name] = { nines };
+  // 初回（と古いアプリが書いたもの）は、こちらにしかないティー・グリーンの名前も残す
+  const keep = fill || !meta;
+  const tees = keep ? [...RC.tees, ...(L?.tees || [])] : RC.tees, greens = keep ? [...RC.greens, ...(L?.greens || [])] : RC.greens;
+  db.clubs[name] = normClub({ nines, tees: [...new Set(tees)], greens: [...new Set(greens)] });
 }
+const clubMeta = name => JSON.stringify({ tees: db.clubs[name].tees, greens: db.clubs[name].greens });
 function validNines(x){
   return Array.isArray(x) && x.length && x.every(n => n && typeof n.id === 'string' && typeof n.name === 'string' && Array.isArray(n.holes) && n.holes.length === 9);
 }
@@ -1484,7 +1666,7 @@ async function cloudSync(){
       const j = await fsFetch('?pageSize=300' + (page ? '&pageToken=' + encodeURIComponent(page) : ''));
       for (const d of j.documents || []){
         const f = d.fields || {}, name = f.name?.stringValue;
-        if (name) remote[name] = { u: +(f.updated?.integerValue || 0), data: f.data?.stringValue, del: !!f.deleted?.booleanValue };
+        if (name) remote[name] = { u: +(f.updated?.integerValue || 0), data: f.data?.stringValue, meta: f.meta?.stringValue, del: !!f.deleted?.booleanValue };
       }
       page = j.nextPageToken || '';
     } while (page);
@@ -1498,9 +1680,11 @@ async function cloudSync(){
       }
       let nines; try { nines = JSON.parse(x.data); } catch(e){ continue; }
       if (!validNines(nines)) continue;
-      adoptClub(name, nines, first);
+      let meta = null; try { meta = x.meta ? JSON.parse(x.meta) : null; } catch(e){}
+      adoptClub(name, nines, first, meta);
       S.h[name] = clubHash(name); delete S.dead[name];
-      S.u[name] = JSON.stringify(db.clubs[name].nines) === x.data ? x.u : Date.now();   // 補った分があれば送り返す
+      // 補った分や形式を直した分があれば送り返す
+      S.u[name] = JSON.stringify(db.clubs[name].nines) === x.data && clubMeta(name) === x.meta ? x.u : Date.now();
       changedLocal = true;
     }
     // 3) こちらの方が新しいもの（まだクラウドにないもの）を書き込む
@@ -1508,7 +1692,7 @@ async function cloudSync(){
       if (remote[name] && remote[name].u >= (S.u[name] || 0)) continue;
       S.u[name] ||= Date.now();
       await fsFetch('/' + docId(name), { method: 'PATCH', body: JSON.stringify({ fields: {
-        name: { stringValue: name }, data: { stringValue: JSON.stringify(db.clubs[name].nines) },
+        name: { stringValue: name }, data: { stringValue: JSON.stringify(db.clubs[name].nines) }, meta: { stringValue: clubMeta(name) },
         updated: { integerValue: String(S.u[name]) }, deleted: { booleanValue: false } } }) });
     }
     // 4) こちらで削除したゴルフ場は、削除したことをクラウドにも残す（ほかの端末からも消える）
@@ -1527,7 +1711,15 @@ async function cloudSync(){
   if (db.sync) localStorage.setItem(KEY, JSON.stringify(db));
   setCloudStatus(cloud.status, cloud.err);
   if (changedLocal){
-    if (mapCtx){ if (!nineOf(mapCtx.club, mapCtx.nine)) closeMap(); else { drawBar(); drawMap(false); } }
+    if (mapCtx){
+      const C = db.clubs[mapCtx.club];
+      if (!C || !nineOf(mapCtx.club, mapCtx.nine)) closeMap();
+      else {
+        if (!C.tees.includes(mapCtx.tee)) mapCtx.tee = C.tees[0];
+        if (mapCtx.mode === 'edit' && !C.greens.includes(mapCtx.green)) mapCtx.green = C.greens[0];
+        drawBar(); drawMap(false);
+      }
+    }
     // 入力中の欄があるときは画面を描き直さない（打っている文字が消えないように）
     if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) render();
   }
@@ -1613,6 +1805,7 @@ document.addEventListener('click', e => {
     case 'aimdel': curGeo().aims.splice(+v, 1); save(); drawMap(false); return;
     case 'holes': ui.newHoles = +v; t.parentElement.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === t)); $('#ninesel').innerHTML = nineSelector(); return;
     case 'pick': {
+      if (t.dataset.k === 'newTee' || t.dataset.k === 'newGreen'){ ui[t.dataset.k] = v; $('#ninesel').innerHTML = nineSelector(); return; }
       const other = t.dataset.k === 'newFront' ? 'newBack' : 'newFront';
       const prev = ui[t.dataset.k]; ui[t.dataset.k] = v;
       if (ui[other] === v) ui[other] = prev;           // 前半と後半が同じになったら入れ替える
@@ -1625,15 +1818,53 @@ document.addEventListener('click', e => {
     case 'mapplay': if (r) openMap('play', r.club, h.nine, h.hn); return;
     case 'mapclose': closeMap(); return;
     case 'mapnine': mapCtx.nine = v; mapCtx.hn = 1; mapCtx.type = 'c'; mapCtx.flash = ''; mapCtx.hzPending = null; drawBar(); drawMap(true); return;
-    case 'maphole': stepHole(+t.dataset.d); mapCtx.type = 'c'; mapCtx.flash = ''; mapCtx.hzPending = null; drawBar(); drawMap(!mapCtx.quick); return;
-    case 'maptype': mapCtx.type = v; mapCtx.hzPending = null; drawBar(); drawMap(false); return;
+    case 'maphole': stepHole(+t.dataset.d); mapCtx.type = mapCtx.type === 't' ? 't' : 'c';   // ティーは続けて次のホールも登録しやすいように mapCtx.flash = ''; mapCtx.hzPending = null; drawBar(); drawMap(!mapCtx.quick); return;
+    case 'maptype': mapCtx.type = v; mapCtx.hzPending = null; mapCtx.flash = ''; drawBar(); drawMap(false); return;
     case 'hzkind': mapCtx.hzKind = v; drawMap(false); return;
     case 'hzone': { const H = curGeo(); (H.hz ??= []).push({ k: mapCtx.hzKind, f: mapCtx.hzPending }); mapCtx.hzPending = null; save(); drawBar(); drawMap(false); return; }
     case 'hzcancel': mapCtx.hzPending = null; drawMap(false); return;
     case 'hzdel': curGeo().hz.splice(+v, 1); save(); drawBar(); drawMap(false); return;
     case 'mapnorth': db.settings.northUp = !db.settings.northUp; save(); drawMap(true); return;
     case 'mappar': curGeo().par = +v; save(); drawBar(); return;
-    case 'mapclear': delete curGeo()[mapCtx.type]; save(); drawBar(); drawMap(false); return;
+    case 'mapclear': setPt(mapCtx.type, null); save(); drawBar(); drawMap(false); return;
+    // ティー・グリーンが複数あるゴルフ場
+    case 'maptee': mapCtx.tee = v; mapCtx.flash = ''; drawBar(); drawMap(false); return;
+    case 'mapgreen': mapCtx.green = v; mapCtx.flash = ''; drawBar(); drawMap(false); return;
+    case 'teeadd': {
+      const C = db.clubs[mapCtx.club];
+      const nm = (v || prompt('ティーの名前（例：ゴールド、ブルー、白）', '') || '').trim().slice(0, 10);
+      if (!nm) return;
+      addTeeName(C, nm); mapCtx.tee = nm; mapCtx.type = 't';
+      mapCtx.flash = `「${nm}ティー」を追加しました。地図をタップしてこのホールの${nm}ティーを置いてください。`;
+      save(); drawBar(); drawMap(false); return;
+    }
+    case 'greenpair': {
+      const C = db.clubs[mapCtx.club];
+      const s = v || prompt('2つのグリーンの呼び名を「/」で区切って入れてください（例：A/B、左/右）', 'A/B');
+      const [a, b] = (s || '').split(/[\/／・、,]/).map(x => x.trim().slice(0, 8));
+      if (!a || !b || a === b) return;
+      const had = variantUsed(mapCtx.club, 'green', C.greens[0]);
+      renameVariant(mapCtx.club, 'green', C.greens[0], a);
+      if (!C.greens.includes(b)) C.greens.push(b);
+      mapCtx.green = a;
+      mapCtx.flash = had ? `これまで登録したグリーンは「${a}グリーン」にしました。${b}グリーンは上の「${b}」を選んで登録してください。` : `上の「${a}」「${b}」でどちらのグリーンを登録するか選べます。`;
+      save(); drawBar(); drawMap(false); return;
+    }
+    case 'rtee': if (r){ r.tee = v; save(); render(); } return;
+    case 'rgreen': if (r){ r.green = v; save(); render(); } return;
+    case 'teeren': case 'greenren': {
+      const kind = a === 'teeren' ? 'tee' : 'green', C = db.clubs[t.dataset.club], list = kind === 'tee' ? C.tees : C.greens;
+      const nm = (prompt(kind === 'tee' ? 'ティーの名前' : 'グリーンの名前', v) || '').trim().slice(0, 10);
+      if (!nm || nm === v) return;
+      if (list.includes(nm)){ alert('同じ名前がすでにあります。'); return; }
+      renameVariant(t.dataset.club, kind, v, nm); save(); render(); return;
+    }
+    case 'teedel': case 'greendel': {
+      const kind = a === 'teedel' ? 'tee' : 'green', club = t.dataset.club;
+      const used = variantUsed(club, kind, v);
+      if (used && !confirm(`「${v}${kind === 'tee' ? 'ティー' : 'グリーン'}」を削除します。各ホールに登録した位置も消えます。よろしいですか？`)) return;
+      deleteVariant(club, kind, v); save(); render(); return;
+    }
     case 'mapquick': mapCtx.quick = !mapCtx.quick; mapCtx.type = 'c'; mapCtx.flash = ''; drawBar(); drawMap(false); return;
     case 'mapme': { gpsStart(); const f = freshFix(); if (f) mapCtx.map.setView([f.lat, f.lng], 18); else alert(gps.err || '現在地を取得中です。少し待ってからもう一度押してください。'); return; }
     case 'mapsearchopen': mapCtx.search = !mapCtx.search; mapCtx.results = []; drawInfo(); $('#mapq')?.focus(); return;
