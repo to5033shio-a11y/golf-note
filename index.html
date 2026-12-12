@@ -116,7 +116,7 @@ table.ct th{font-size:11px;color:var(--muted);font-weight:600;text-align:right;p
 table.ct th:first-child,table.ct td.nm{text-align:left}
 table.ct td{text-align:right;padding:6px 4px;border-top:1px solid var(--border)}
 table.ct td.nm{font-weight:700}
-table.ct th:nth-child(2){width:45%}
+table.ct th:nth-child(2){width:36%}
 .ubar{display:flex;align-items:center;gap:6px}
 .ubar .fill{height:12px;background:var(--series);border-radius:0 4px 4px 0;min-width:2px}
 .ubar span{min-width:1.5em;text-align:right}
@@ -155,6 +155,14 @@ table.ct th:nth-child(2){width:45%}
 .vars .chip.has::after{content:'';position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
 .vars .chip.on.has::after{background:#fff}
 .vrow{display:flex;flex-direction:column;gap:4px;margin-bottom:6px}
+.here{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0}
+.rec{padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--border)}
+.rec .shots{margin:4px 0}
+.cl .cs{flex:1;min-width:0}
+.cl .cs small{color:var(--muted);font-size:11px}
+.cl .link{white-space:nowrap}
+table.ct .dn{font-size:10px;color:var(--muted)}
+.mline.shotline{stroke-dasharray:none;stroke-opacity:.9}
 .vsel{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .vsel .chip.none{opacity:.55}
 .addv{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:6px}
@@ -543,7 +551,7 @@ function viewHole(){
     <div class="shots">${h.clubs.length
       ? h.clubs.map((c, k) => {
           const p = h.pos[k], gc = holeGeo(r, h)?.c;
-          const y = p && gc ? fmtY(distY([p.lat, p.lng], gc)) + 'y' : p ? '' : db.settings.gps ? '位置なし' : '';
+          const y = p && gc ? fmtY(distY([p.lat, p.lng], gc)) + 'y' : p ? '📍' : db.settings.gps ? '位置なし' : '';
           return `<span class="shot"><small>${k+1}</small>${esc(c)}${y ? `<em>${y}</em>` : ''}</span>`;
         }).join('<span class="arr">›</span>')
         + `<button class="undo" data-act="clubundo" aria-label="最後に入れたクラブを取り消す">⌫</button>`
@@ -622,8 +630,14 @@ function tile(t, v, s=''){ return `<div class="tile"><div class="t">${t}</div><d
 function clubLog(r){
   const rows = r.order.map(i => r.holes[i]).filter(h => h.clubs.length);
   if (!rows.length) return '';
-  return `<h3 style="margin-top:14px">使ったクラブ</h3><div class="cl-list">${rows.map(h =>
-    `<div class="cl"><span class="no">${esc(shortLabel(nineNameOf(r, h), h.hn))}</span><span>${h.clubs.map(esc).join(' › ')}${h.putts ? ` › <span class="sub">${h.putts}パット</span>` : ''}</span></div>`).join('')}</div>`;
+  const anyPos = rows.some(h => h.pos.some(Boolean));
+  return `<h3 style="margin-top:14px">使ったクラブ</h3>
+  ${anyPos ? '<p class="hint" style="margin-top:0">「地図」で打った位置を見られます。グリーンが未登録のホールは、その地図で登録すると距離が出ます。</p>' : ''}
+  <div class="cl-list">${rows.map(h => {
+    const ds = shotDists(h, holeGeo(r, h)?.c);
+    return `<div class="cl"><span class="no">${esc(shortLabel(nineNameOf(r, h), h.hn))}</span><span class="cs">${h.clubs.map((c, k) => esc(c) + (ds[k] != null ? `<small> ${fmtY(ds[k])}y</small>` : '')).join(' › ')}${h.putts ? ` › <span class="sub">${h.putts}パット</span>` : ''}</span>
+    ${h.pos.some(Boolean) ? `<button class="link" data-act="recmap" data-v="${r.id}" data-nine="${esc(h.nine)}" data-hn="${h.hn}">地図 ›</button>` : ''}</div>`;
+  }).join('')}</div>`;
 }
 
 // 分析：残り距離別の上がり打数
@@ -639,13 +653,15 @@ function upTable(rs){
 }
 
 // 分析：クラブ別の集計
-function clubStats(holes){
+function clubStats(rounds){
   const cs = {};
-  for (const h of holes){
+  for (const r of rounds) for (const h of r.holes){
     if (h.strokes == null) continue;
+    const ds = shotDists(h, holeGeo(r, h)?.c);
     h.clubs.forEach((c, k) => {
-      const o = cs[c] ??= { use: 0, tee: 0, fwAll: 0, fwHit: 0 };
+      const o = cs[c] ??= { use: 0, tee: 0, fwAll: 0, fwHit: 0, dSum: 0, dN: 0 };
       o.use++;
+      if (ds[k] != null){ o.dSum += ds[k]; o.dN++; }
       if (k === 0 && h.par >= 4){ o.tee++; if (h.fw){ o.fwAll++; if (h.fw === 'hit') o.fwHit++; } }
     });
   }
@@ -655,11 +671,13 @@ function clubStats(holes){
   names.sort((a, b) => rank(a) - rank(b) || cs[b].use - cs[a].use);
   const max = Math.max(...names.map(c => cs[c].use));
   return `<table class="ct">
-    <tr><th>クラブ</th><th>使用回数</th><th>ティー<br>ショット</th><th>FW<br>キープ率</th></tr>
+    <tr><th>クラブ</th><th>使用回数</th><th>平均<br>飛距離</th><th>ティー<br>ショット</th><th>FW<br>キープ率</th></tr>
     ${names.map(c => { const o = cs[c]; return `<tr><td class="nm">${esc(c)}</td>
       <td><div class="ubar"><div class="fill" style="width:${o.use / max * 100}%"></div><span>${o.use}</span></div></td>
+      <td>${o.dN ? `${Math.round(o.dSum / o.dN)}y<div class="dn">${o.dN}回</div>` : ''}</td>
       <td>${o.tee || ''}</td><td>${o.fwAll ? Math.round(o.fwHit / o.fwAll * 100) + '%' : ''}</td></tr>`; }).join('')}
-  </table><p class="hint">ティーショット・FWキープ率は、Par4・5の1打目で使ったクラブで集計しています。</p>`;
+  </table><p class="hint">ティーショット・FWキープ率は、Par4・5の1打目で使ったクラブで集計しています。<br>
+  平均飛距離は、クラブをタップしたときのGPSの位置から、次に打った位置まで（最後のショットはグリーン中央まで）。OB・ペナルティになったショットと、精度の低い位置は除いています。</p>`;
 }
 
 function viewHistory(){
@@ -873,7 +891,7 @@ function viewStats(){
   <section class="card"><h3>Par別の平均打数</h3><div class="parg">${parCell(3)}${parCell(4)}${parCell(5)}</div></section>
   <section class="card"><h3>スコアの内訳</h3><div class="bars">${bars}</div></section>
   <section class="card"><h3>残り距離別の上がり打数</h3>${upTable(rs)}</section>
-  <section class="card"><h3>クラブ別</h3>${clubStats(rs.flatMap(r => r.holes))}</section>`;
+  <section class="card"><h3>クラブ別</h3>${clubStats(rs)}</section>`;
 }
 
 /* ---------- スコア推移グラフ ---------- */
@@ -1064,7 +1082,7 @@ function gpsUpdate(moved){
       el.textContent = f && p ? fmtY(distY([f.lat, f.lng], p)) : '–';
     });
     const a = $('#gpsacc');
-    if (a) a.textContent = f ? `ヤード ・ GPS精度 ±${Math.round(f.acc)}m${f.acc > 25 ? '（低め）' : ''}` : gps.err || '現在地を取得中…';
+    if (a) a.textContent = f ? `${g?.c ? 'ヤード ・ ' : ''}GPS精度 ±${Math.round(f.acc)}m${f.acc > 25 ? '（低め）' : ''}` : gps.err || '現在地を取得中…';
   }
   if (mapCtx && mapCtx.mode === 'play' && !mapCtx.dragging) drawMap(false);
 }
@@ -1093,15 +1111,36 @@ function gpsCard(r, h){
   if (!db.settings.gps)
     return `<div class="gps line"><span class="sub">GPS距離計はオフです</span><button class="link" data-act="gpstoggle">オンにする</button></div>`;
   const g = holeGeo(r, h);
+  const mapBtn = `<button class="link" data-act="mapedit" data-club="${esc(r.club)}" data-nine="${esc(h.nine)}" data-v="${h.hn}">地図で登録 ›</button>`;
   if (!g || !g.c)
-    return `<div class="gps line"><span class="sub">このホールのグリーン位置が未登録です</span><button class="link" data-act="mapedit" data-club="${esc(r.club)}" data-nine="${esc(h.nine)}" data-v="${h.hn}">地図で登録 ›</button></div>`;
+    return `<div class="gps">
+    <div class="sub">このホールのグリーン位置が未登録です。<b>電波がなくても</b>、グリーンの真ん中に立って下のボタンを押せば登録できます。打ったクラブと位置はこのまま記録されるので、あとで「履歴」から地図で照らし合わせることもできます。</div>
+    ${hereRow(r, h)}
+    <div class="gfoot"><span class="sub" id="gpsacc">現在地を取得中…</span>${mapBtn}</div>
+  </div>`;
   return `<div class="gps">
     ${varRow(r, h, g)}
+    ${hereRow(r, h)}
     <div class="gd">${['f','c','b'].filter(k => g[k]).map(k =>
       `<div class="gi ${k === 'c' ? 'main' : ''}"><div class="sub">${{ f:'手前', c:'中央', b:'奥' }[k]}</div><div class="y" data-g="${k}">–</div></div>`).join('')}</div>
     <div class="hzl" id="hzlist"></div>
     <div class="gfoot"><span class="sub" id="gpsacc">現在地を取得中…</span><button class="link" data-act="mapplay">地図で測る ›</button></div>
   </div>`;
+}
+
+// 現在地で登録するときのティー・グリーン名（ラウンドで選んだもの。無ければ標準のもの）
+function hereSel(r){
+  const C = db.clubs[r.club];
+  return { tee: C.tees.includes(r.tee) ? r.tee : C.tees.includes(DEF_TEE) ? DEF_TEE : C.tees[0], green: C.greens.includes(r.green) ? r.green : C.greens[0] };
+}
+// 「今いる場所を登録」ボタン。地図の写真が要らないので圏外でも使える
+// ティーは、そのホールでまだ1打も打っていない（＝ティーにいる）ときだけ出す
+function hereRow(r, h){
+  const C = db.clubs[r.club], H = rawHole(r.club, h.nine, h.hn) || {}, sel = hereSel(r);
+  const btns = [];
+  if (!H.ts?.[sel.tee] && !h.clubs.length) btns.push(`<button class="chip xs" data-act="here" data-k="t">ここを${C.tees.length > 1 ? esc(sel.tee) : ''}ティーに</button>`);
+  if (!H.gs?.[sel.green]?.c) btns.push(`<button class="chip xs" data-act="here" data-k="c">ここを${C.greens.length > 1 ? esc(sel.green) : ''}グリーン中央に</button>`);
+  return btns.length ? `<div class="here"><span class="sub">📍 今いる場所を登録</span>${btns.join('')}</div>` : '';
 }
 
 // ラウンド中のティー・グリーンの切り替え（ゴルフ場に複数あるときだけ出す）。選ぶとこのラウンドの全ホールに効く
@@ -1121,7 +1160,8 @@ function varRow(r, h, g){
 let mapCtx = null;
 const TYPE_NAMES = { c: 'グリーン中央', f: '手前', b: '奥', t: 'ティー', a: '狙いどころ', z: 'バンカー・池' };
 
-function openMap(mode, club, nine, hn, type = 'c'){
+// opt.rid：終わったラウンドの記録（打った位置）を重ねて照らし合わせる
+function openMap(mode, club, nine, hn, type = 'c', opt = {}){
   if (!window.L){ alert('地図を読み込めませんでした。電波のある場所で開き直してください。'); return; }
   db.clubs[club] ??= newClub(2);
   if (!nineOf(club, nine)) nine = db.clubs[club].nines[0].id;
@@ -1130,7 +1170,7 @@ function openMap(mode, club, nine, hn, type = 'c'){
   el.innerHTML = `
     <div class="mv-top">
       <button class="icon-btn" data-act="mapclose" aria-label="地図を閉じる">✕</button>
-      <div class="mv-title"><div class="course">${esc(club)}</div><div class="sub">${mode === 'edit' ? 'グリーン位置の登録' : '距離を測る'}</div></div>
+      <div class="mv-title"><div class="course">${esc(club)}</div><div class="sub">${opt.rid ? '記録の照らし合わせ' : mode === 'edit' ? 'グリーン位置の登録' : '距離を測る'}</div></div>
       <button class="icon-btn" data-act="mapme" aria-label="現在地へ移動">◎</button>
       ${mode === 'edit' ? '<button class="icon-btn" data-act="mapsearchopen" aria-label="場所を検索">🔍</button>' : ''}
     </div>
@@ -1150,14 +1190,16 @@ function openMap(mode, club, nine, hn, type = 'c'){
   L.control.layers(layers, null, { position: 'topright' }).addTo(map);
   map.on('baselayerchange', e => { db.settings.layer = e.name; save(); });
   L.control.zoom({ position: 'bottomright', zoomInTitle: '拡大', zoomOutTitle: '縮小' }).addTo(map);
-  const C = db.clubs[club], s = selFor(club);
+  const rr = opt.rid && db.rounds.find(x => x.id === opt.rid);
+  const C = db.clubs[club], s = rr ? roundSel(rr) : selFor(club);
   const tee = C.tees.includes(s.tee) ? s.tee : C.tees.includes(DEF_TEE) ? DEF_TEE : C.tees[0];
   const green = C.greens.includes(s.green) ? s.green : C.greens[0];
-  mapCtx = { map, rot, layer: L.layerGroup().addTo(map), mode, club, nine, hn, type, quick: false, flash: '', target: null, search: false, results: [], hzKind: 'bunker', hzPending: null, tee, green };
+  mapCtx = { map, rot, layer: L.layerGroup().addTo(map), mode, club, nine, hn, type, quick: false, flash: '', target: null, search: false, results: [], hzKind: 'bunker', hzPending: null, tee, green, rid: rr ? rr.id : null };
+  if (!navigator.onLine) mapCtx.flash = '電波がないため地図の写真が出ないかもしれません。ラウンド中なら入力画面の「今いる場所を登録」が使えます。';
   map.on('click', onMapClick);
   drawBar(); drawMap(true);
   // まだ1ホールも登録していないゴルフ場は、名前で自動的に場所を探す
-  if (mode === 'edit' && !registeredCount(club)){
+  if (mode === 'edit' && !registeredCount(club) && !(rr && rr.holes.some(h => h.pos.some(Boolean)))){
     mapCtx.search = true; drawInfo();
     $('#mapq').value = club; mapSearch();
   }
@@ -1175,14 +1217,21 @@ function curGeo(){ return curNine()?.holes[mapCtx.hn - 1] || {}; }
 function curView(){ return geoOf(mapCtx.club, mapCtx.nine, mapCtx.hn, { tee: mapCtx.tee, green: mapCtx.green, strict: mapCtx.mode === 'edit' }) || {}; }
 const curSel = () => ({ tee: mapCtx.tee, green: mapCtx.green });
 // 登録中のティー・グリーンに位置を書き込む（k = 't' | 'c' | 'f' | 'b'。p が null なら消す）
-function setPt(k, p){
-  const H = curGeo();
+function setPt(k, p){ setHolePt(curGeo(), curSel(), k, p); }
+// ホールH の、sel のティー・グリーンに位置を書き込む（現在地での登録にも使う）
+function setHolePt(H, sel, k, p){
   if (k === 't'){
-    if (p) (H.ts ??= {})[mapCtx.tee] = p; else if (H.ts) delete H.ts[mapCtx.tee];
+    if (p) (H.ts ??= {})[sel.tee] = p; else if (H.ts) delete H.ts[sel.tee];
     return;
   }
-  if (p) ((H.gs ??= {})[mapCtx.green] ??= {})[k] = p;
-  else if (H.gs?.[mapCtx.green]){ delete H.gs[mapCtx.green][k]; if (!Object.keys(H.gs[mapCtx.green]).length) delete H.gs[mapCtx.green]; }
+  if (p) ((H.gs ??= {})[sel.green] ??= {})[k] = p;
+  else if (H.gs?.[sel.green]){ delete H.gs[sel.green][k]; if (!Object.keys(H.gs[sel.green]).length) delete H.gs[sel.green]; }
+}
+// 照らし合わせ中のラウンドと、地図で見ているホールの記録
+function ridHole(){
+  const r = mapCtx?.rid && db.rounds.find(x => x.id === mapCtx.rid);
+  const h = r && r.holes.find(x => x.nine === mapCtx.nine && x.hn === mapCtx.hn);
+  return h ? { r, h } : null;
 }
 function curName(){ const n = curNine(); return holeName(n.name, nineStart(n.name) + mapCtx.hn - 1); }
 // 次（前）のホールへ。9番の次は次のコースの1番
@@ -1301,6 +1350,15 @@ function drawMap(fit){
       if (z.b) pin(z.b, `hz hz-${z.k}`, HZ[z.k][1] + '越え', p => { z.b = p; save(); drawMap(false); });
     });
     if (mapCtx.hzPending) pin(mapCtx.hzPending, `hz hz-${mapCtx.hzKind} sel`, HZ[mapCtx.hzKind][1] + '手前');
+    // 照らし合わせ：そのラウンドで打った位置と、1打ごとの距離
+    const rh = ridHole();
+    if (rh){
+      const { h } = rh, P = h.pos.map(p => p && [p.lat, p.lng]);
+      P.forEach((p, k) => { if (p && P[k + 1] && !h.penAt.includes(k + 1)) line(p, P[k + 1], 'shotline'); });
+      const lk = P.length - 1;
+      if (P[lk] && H.c && h.putts > 0) line(P[lk], H.c, 'to-g');
+      P.forEach((p, k) => { if (p) pin(p, 'shot', `${k + 1} ${esc(h.clubs[k])}`); });
+    }
   } else {
     landings(mapCtx.club, n.id, mapCtx.hn).forEach(p => pin(p, 'land', ''));
     const h = active()?.holes.find(x => x.nine === n.id && x.hn === mapCtx.hn);
@@ -1358,6 +1416,8 @@ function fitMap(){
   const pts = ['t', 'f', 'c', 'b'].map(k => H[k]).filter(Boolean);
   // 選んだティー・グリーンがまだ無ければ、このホールに登録済みのほかのティー・グリーンで合わせる
   if (pts.length < 2) pts.push(...Object.values(R.ts || {}), ...Object.values(R.gs || {}).flatMap(G => ['f', 'c', 'b'].map(k => G[k])).filter(Boolean));
+  const rh = ridHole();
+  if (rh) pts.push(...rh.h.pos.filter(Boolean).map(p => [p.lat, p.lng]));
   const f = freshFix();
   if (mode === 'play' && f && H.c && distY([f.lat, f.lng], H.c) < 700) pts.push([f.lat, f.lng]);
   if (pts.length > 1){
@@ -1434,7 +1494,18 @@ function drawInfo(){
       : `<div>地図をタップすると、そこまでの距離と、そこからグリーンまでの距離が出ます。</div><div class="sub" style="margin-top:4px">${me}</div>`;
     if (landings(mapCtx.club, mapCtx.nine, mapCtx.hn).length) html += `<div class="sub" style="margin-top:4px">灰色の点：これまでのティーショット後のボール位置</div>`;
   }
+  const rh = mode === 'edit' && !search && ridHole();
+  if (rh) html = recInfo(rh) + html;
   $('#mvinfo').innerHTML = html;
+}
+// 照らし合わせ中のホールの記録（打った順のクラブと距離）
+function recInfo({ r, h }){
+  const ds = shotDists(h, geoOf(r.club, h.nine, h.hn, curSel())?.c);
+  const shots = h.clubs.map((c, k) => `<span class="shot"><small>${k + 1}</small>${esc(c)}${ds[k] != null ? `<em>${fmtY(ds[k])}y</em>` : ''}</span>`).join('<span class="arr">›</span>');
+  const noPos = h.clubs.length && !h.pos.some(Boolean);
+  return `<div class="rec"><div class="sub">${fmtDate(r.date)}の記録：${h.strokes ?? '–'}打${h.putts != null ? `（${h.putts}パット）` : ''}</div>
+    <div class="shots">${shots || '<span class="sub">クラブの記録なし</span>'}</div>
+    <div class="sub">${noPos ? 'このホールは位置が記録されていません。' : '黒い点が打った位置です。' + (curView().c ? '' : 'グリーン中央を登録すると、最後のショットの距離も出ます。')}</div></div>`;
 }
 
 // 施設名（OpenStreetMap）と地名・住所（国土地理院）の両方で探す
@@ -1462,6 +1533,22 @@ async function mapSearch(){
     mapCtx.results = res.length ? res : [{ name: '見つかりませんでした。住所（例：岐阜県揖斐郡〇〇町）でも探せます。' }];
   } catch(e){ if (!mapCtx) return; mapCtx.results = [{ name: '検索できませんでした（通信を確認してください）' }]; }
   drawInfo(); $('#mapq').value = q;
+}
+
+/* ---------- 1打ごとの飛距離（GPSの位置から） ---------- */
+// 次に打った位置までの距離。最後のショットは、パットがあればグリーン中央まで。
+// 測れないもの（位置なし・精度が低い・直後にOB/ペナルティ・5y未満）は null
+function shotDists(h, gc){
+  const n = h.clubs.length;
+  return h.clubs.map((c, k) => {
+    const a = h.pos[k];
+    if (!a || a.acc > 25 || (h.penAt || []).includes(k + 1)) return null;
+    const b = h.pos[k + 1];
+    const to = k < n - 1 ? (b && b.acc <= 25 ? [b.lat, b.lng] : null) : h.putts > 0 && gc ? gc : null;
+    if (!to) return null;
+    const d = distY([a.lat, a.lng], to);
+    return d >= 5 ? d : null;
+  });
 }
 
 /* ---------- 残り距離別の上がり打数 ---------- */
@@ -1850,6 +1937,16 @@ document.addEventListener('click', e => {
       mapCtx.flash = had ? `これまで登録したグリーンは「${a}グリーン」にしました。${b}グリーンは上の「${b}」を選んで登録してください。` : `上の「${a}」「${b}」でどちらのグリーンを登録するか選べます。`;
       save(); drawBar(); drawMap(false); return;
     }
+    case 'here': {
+      if (!r) return;
+      const f = freshFix();
+      if (!f){ alert(gps.err || '現在地を取得中です。少し待ってからもう一度押してください。'); return; }
+      if (f.acc > 20 && !confirm(`GPSの精度が ±${Math.round(f.acc)}m と低めです。このまま登録しますか？（あとで地図で直せます）`)) return;
+      const H = rawHole(r.club, h.nine, h.hn); if (!H) return;
+      setHolePt(H, hereSel(r), t.dataset.k, [+f.lat.toFixed(6), +f.lng.toFixed(6)]);
+      save(); render(); return;
+    }
+    case 'recmap': { const rr = db.rounds.find(x => x.id === v); if (rr) openMap('edit', rr.club, t.dataset.nine, +t.dataset.hn, 'c', { rid: rr.id }); return; }
     case 'rtee': if (r){ r.tee = v; save(); render(); } return;
     case 'rgreen': if (r){ r.green = v; save(); render(); } return;
     case 'teeren': case 'greenren': {
