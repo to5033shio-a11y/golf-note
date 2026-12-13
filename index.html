@@ -73,6 +73,7 @@ input[type=date],input[type=text],input[type=email],input[type=password],input:n
 .round-head{display:flex;justify-content:space-between;align-items:flex-end;margin:8px 4px 0}
 .course{font-weight:700;font-size:15px;line-height:1.3}
 .round-head .total{text-align:right}
+.round-head .link.sm{font-size:12px;padding:0 0 0 4px}
 .big2{font-size:26px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
 .rel{font-size:13px;font-weight:600;color:var(--text-2);margin-left:6px}
 .hole-nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
@@ -449,7 +450,7 @@ function render(){
   else if (ui.tab === 'settings') m.innerHTML = viewSettings();
   else { m.innerHTML = viewStats(); drawTrend(); }
   const sh = $('#sheet');
-  sh.innerHTML = ui.detail ? viewDetail() : ui.holeInfo ? viewHoleInfo() : '';
+  sh.innerHTML = ui.roundEdit ? viewRoundEdit() : ui.detail ? viewDetail() : ui.holeInfo ? viewHoleInfo() : '';
   sh.hidden = !sh.innerHTML;
   gpsSync(); gpsUpdate();
 }
@@ -493,6 +494,67 @@ function nineSelector(){
     + vrow('ティー', 'newTee', club.tees) + vrow('グリーン', 'newGreen', club.greens);
 }
 
+/* ---------- ラウンド情報の変更（日付・ゴルフ場・回ったコースの順番・ティー/グリーン） ----------
+   ui.roundEdit = { id, date, club, nines:[前半id, 後半id], tee, green } */
+function viewRoundEdit(){
+  const e = ui.roundEdit, r = db.rounds.find(x => x.id === e.id);
+  if (!r) return '';
+  return `<div class="sheet-bg" data-act="reclose"></div>
+  <div class="sheet-body" role="dialog" aria-label="ラウンド情報の変更">
+    <div class="sheet-head"><div><div class="course">ラウンド情報の変更</div><div class="sub">いま：${esc(r.course)} ・ ${fmtDate(r.date)} ・ ${esc(startLabel(r))}</div></div>
+      <button class="icon-btn" data-act="reclose" aria-label="閉じる">✕</button></div>
+    <label class="field"><span>日付</span><input type="date" id="re-date" value="${esc(e.date)}"></label>
+    <label class="field"><span>ゴルフ場</span><input id="re-club" list="re-courses" value="${esc(e.club)}" autocomplete="off"></label>
+    <datalist id="re-courses">${clubNames().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+    <div id="resel">${reSelector()}</div>
+    <p class="hint">入力したスコア・クラブ・打った位置は<b>プレーした順のまま</b>で、どのホールだったかだけが変わります（例：OUT→IN を IN→OUT にすると、1ホール目のスコアがINの10番になります）。Parは、ラウンド中に自分で直していなければ、新しいホールに登録してあるParに合わせます。</p>
+    <div class="row-btns" style="justify-content:flex-end">
+      <button class="link" data-act="reclose">やめる</button>
+      <button class="primary" style="width:auto;margin:0;padding:10px 22px" data-act="resave">変更する</button></div>
+  </div>`;
+}
+function reSelector(){
+  const e = ui.roundEdit, name = e.club.trim(), known = !!db.clubs[name], C = db.clubs[name] || newClub(2);
+  const ids = C.nines.map(n => n.id);
+  e.nines = e.nines.map((id, k) => ids.includes(id) ? id : ids[k] ?? ids[0]);
+  if (!C.tees.includes(e.tee)) e.tee = C.tees.includes(DEF_TEE) ? DEF_TEE : C.tees[0];
+  if (!C.greens.includes(e.green)) e.green = C.greens[0];
+  const two = e.nines.length > 1, labels = two ? ['前半', '後半'] : ['コース'];
+  const row = k => `<div class="field"><span>${labels[k]}</span><div class="seg wrap">${C.nines.map(n =>
+    `<button class="chip ${e.nines[k] === n.id ? 'on' : ''}" data-act="repick" data-k="${k}" data-v="${esc(n.id)}">${esc(n.name)}</button>`).join('')}</div></div>`;
+  const vrow = (label, key, list) => list.length > 1 ? `<div class="field"><span>${label}</span><div class="seg wrap">${list.map(nm =>
+    `<button class="chip ${e[key] === nm ? 'on' : ''}" data-act="repick" data-k="${key}" data-v="${esc(nm)}">${esc(nm)}</button>`).join('')}</div></div>` : '';
+  return (name && !known ? `<p class="hint" style="margin:0 0 10px">「${esc(name)}」は新しいゴルフ場として登録します。</p>` : '')
+    + row(0) + (two ? `<button class="link" data-act="reswap" style="margin:-6px 0 10px">⇅ 前半と後半を入れ替える</button>` + row(1) : '')
+    + vrow('ティー', 'tee', C.tees) + vrow('グリーン', 'green', C.greens);
+}
+function applyRoundEdit(){
+  const e = ui.roundEdit, r = db.rounds.find(x => x.id === e.id);
+  if (!r) return;
+  const name = e.club.trim() || r.club, isNew = !db.clubs[name];
+  reSelector();
+  const C = db.clubs[name] ??= newClub(2), oldClub = r.club;
+  const nines = e.nines.map(id => C.nines.find(n => n.id === id) || C.nines[0]);
+  // 前に割り当てていたホールの登録（Parを自分で直したかの判定用）。書き換える前に全部取っておく
+  const olds = r.holes.map(h => rawHole(oldClub, h.nine, h.hn));
+  r.holes.forEach((h, i) => {
+    const n = nines[r.nines.indexOf(h.nine)] || nines[0], ng = n.holes[h.hn - 1];
+    // Parを直していない（＝前のホールの登録どおり）なら、新しいホールの登録に合わせる。新しく作ったゴルフ場ならそのまま
+    if (!isNew && ng && olds[i] && h.par === olds[i].par) h.par = ng.par;
+    if (h.par < 4) h.fw = null;
+    h.nine = n.id; h.no = nineStart(n.name) + h.hn - 1;
+  });
+  r.club = r.course = name;
+  r.nines = nines.map(n => n.id); r.nineNames = nines.map(n => n.name);
+  r.date = e.date || r.date;
+  r.tee = C.tees.includes(e.tee) ? e.tee : C.tees[0];
+  r.green = C.greens.includes(e.green) ? e.green : C.greens[0];
+  // 保存済みのラウンドは、終了時と同じくParをゴルフ場の登録にも反映する
+  if (r.done) for (const h of r.holes){ const g = rawHole(r.club, h.nine, h.hn); if (g) g.par = h.par; }
+  ui.roundEdit = null; ui.autoMsg = null;
+  save(); render();
+}
+
 function stepperMini(label, key, v){
   return `<div class="mini"><div class="lbl">${label}</div><div class="stepper sm">
     <button data-act="cnt" data-k="${key}" data-d="-1" aria-label="${label}を減らす">−</button>
@@ -512,7 +574,7 @@ function viewHole(){
   const shotClubs = db.bag.filter(c => !isPutter(c));
   return `
   <div class="round-head">
-    <div><div class="course">${esc(r.course)}</div><div class="sub">${fmtDate(r.date)} ・ ${startLabel(r)}</div></div>
+    <div><div class="course">${esc(r.course)}</div><div class="sub">${fmtDate(r.date)} ・ ${startLabel(r)} <button class="link sm" data-act="redit" data-v="${r.id}">✎ 変更</button></div></div>
     <div class="total"><div class="sub">${s.holes}ホール終了</div>
       <div class="big2">${s.holes ? s.strokes : '–'}<span class="rel">${s.holes ? signed(s.strokes - s.par) : ''}</span></div></div>
   </div>
@@ -782,7 +844,8 @@ function viewDetail(){
     ${scoreGrid(r, {full:true})}${legend()}
     ${clubLog(r)}
     <div class="row-btns" style="justify-content:space-between">
-      <button class="secondary" data-act="edit" data-v="${r.id}">修正する</button>
+      <button class="secondary" data-act="edit" data-v="${r.id}">スコアを修正</button>
+      <button class="secondary" data-act="redit" data-v="${r.id}">日付・コースを変更</button>
       <button class="danger-link" data-act="del" data-v="${r.id}">削除</button></div>
   </div>`;
 }
@@ -1878,7 +1941,7 @@ document.addEventListener('click', e => {
   const a = t.dataset.act, v = t.dataset.v;
   const r = active(), h = r ? r.holes[ui.hole] : null;
   switch (a){
-    case 'tab': ui.tab = t.dataset.tab; ui.detail = null; ui.holeInfo = null; render(); scrollTo(0, 0); return;
+    case 'tab': ui.tab = t.dataset.tab; ui.detail = null; ui.holeInfo = null; ui.roundEdit = null; render(); scrollTo(0, 0); return;
     // ホール情報（攻略メモ・狙いどころ・成績）
     case 'hiopen': {
       const c = t.dataset.club; if (!db.clubs[c]) return;
@@ -2008,6 +2071,19 @@ document.addEventListener('click', e => {
       if (confirm('このラウンドを破棄します。入力した内容は元に戻せません。よろしいですか？')){
         db.rounds = db.rounds.filter(x => x.id !== db.activeId); db.activeId = null; save(); render();
       } return;
+    case 'redit': {
+      const x = db.rounds.find(y => y.id === v); if (!x) return;
+      ui.roundEdit = { id: x.id, date: x.date, club: x.club, nines: [...x.nines], tee: x.tee, green: x.green }; render(); return;
+    }
+    case 'reclose': ui.roundEdit = null; render(); return;
+    case 'repick': {
+      const e = ui.roundEdit, k = t.dataset.k;
+      if (k === 'tee' || k === 'green') e[k] = v;
+      else { const i = +k, j = 1 - i, prev = e.nines[i]; e.nines[i] = v; if (e.nines[j] === v) e.nines[j] = prev; }   // 前半と後半が同じになったら入れ替える
+      $('#resel').innerHTML = reSelector(); return;
+    }
+    case 'reswap': ui.roundEdit.nines.reverse(); $('#resel').innerHTML = reSelector(); return;
+    case 'resave': applyRoundEdit(); return;
     case 'open': ui.detail = v; render(); return;
     case 'close': ui.detail = null; render(); return;
     case 'edit':
@@ -2057,6 +2133,8 @@ document.addEventListener('click', e => {
 // ゴルフ場名を入れたら、そのゴルフ場のコース（OUT/IN、東/西など）を選べるようにする
 document.addEventListener('input', e => {
   if (e.target.id === 'f-course') $('#ninesel').innerHTML = nineSelector();
+  if (e.target.id === 're-club' && ui.roundEdit){ ui.roundEdit.club = e.target.value; $('#resel').innerHTML = reSelector(); }
+  if (e.target.id === 're-date' && ui.roundEdit) ui.roundEdit.date = e.target.value;
   // 攻略メモは打つたびに保存（画面は描き直さない）
   if (e.target.id === 'memo' && ui.holeInfo){
     const g = nineOf(ui.holeInfo.club, ui.holeInfo.nine)?.holes[ui.holeInfo.hn - 1];
