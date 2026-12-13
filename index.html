@@ -130,6 +130,15 @@ table.ct th:nth-child(2){width:36%}
 .gi.main .y{font-size:40px}
 .gfoot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:2px}
 .link{background:none;border:0;color:var(--accent);font-weight:700;padding:6px 0;white-space:nowrap}
+.shot.sel{outline:2px solid var(--accent);outline-offset:1px;border-radius:6px}
+button.shot{background:none;border:0;padding:2px 3px;color:inherit;font:inherit;font-weight:700;font-size:14px}
+.shot .miss,.cl .miss{font-style:normal;font-size:10px;font-weight:700;color:var(--critical);margin-left:3px}
+.missrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+.gm-open{width:100%;margin-top:12px}
+.green-mode{border:2px solid var(--accent)}
+.gm-tag{font-size:13px;font-weight:700;color:var(--accent)}
+.seg.big .chip{min-height:54px;font-size:20px}
+table.ct.ms th:nth-child(2){width:auto}
 .shot em{font-style:normal;font-size:11px;color:var(--muted);margin-left:3px;font-weight:400}
 .note{font-size:12px;color:var(--critical);margin-top:8px}
 
@@ -321,7 +330,16 @@ const TEE_PRESETS = ['チャンピオン', 'バック', 'レギュラー', 'フ�
 const GREEN_PAIRS = ['A/B', '左/右', 'ベント/高麗'];
 
 let db = load();
-const ui = { tab: 'round', hole: 0, detail: null, range: 10, newHoles: 18, newFront: 'out', newBack: 'in', clubOpen: null, autoDone: new Set(), autoMsg: null };
+const ui = { tab: 'round', hole: 0, detail: null, range: 10, newHoles: 18, newFront: 'out', newBack: 'in', clubOpen: null, autoDone: new Set(), autoMsg: null,
+             shotSel: null,            // ミスを付けるショット（null なら最後のショット）
+             greenHole: null,          // グリーンモードを表示しているホール
+             greenOff: new Set() };    // グリーンモードを自分で閉じたホール（自動で開き直さない）
+// ショットのミス、Par3のティーショットの結果、ファーストパットの距離と結果
+const MISS = { top: 'トップ', half: 'ハーフトップ', duff: 'ダフリ' };
+const P3 = [['left', '← 左'], ['short', 'ショート'], ['on', 'オン'], ['over', 'オーバー'], ['right', '右 →']];
+const P3_NAME = { on: 'オン', short: 'ショート', over: 'オーバー', left: '左', right: '右' };
+const PD = ['〜1m', '1〜3m', '3〜6m', '6〜10m', '10m〜'];
+const PM = [['short', 'ショート'], ['over', 'オーバー'], ['left', '左'], ['right', '右'], ['in', 'カップイン']];
 
 /* ゴルフ場のデータ
    db.clubs[ゴルフ場名] = { nines: [ { id, name, holes: [ { par, ts, gs, aims, hz, memo } ×9 ] } ], tees: [ティー名…], greens: [グリーン名…] }
@@ -359,6 +377,7 @@ function normClub(C){
 function normalize(d){
   d.activeId ??= null; d.bag ??= DEFAULT_BAG.slice(); d.settings ??= { gps: true };
   d.settings.autoNext ??= true;     // 次のホールのティーに着いたら自動で切り替える
+  d.settings.autoGreen ??= true;    // グリーンに着いたら自動でグリーンモードにする
   d.settings.northUp ??= false;     // 地図を北が上で表示する（false ならホールの向きに合わせて回転）
   d.clubs ??= {};
   // 旧形式（コース名＋1〜18番の Par・グリーン位置）を OUT/IN の2コースとして引き継ぐ
@@ -375,6 +394,8 @@ function normalize(d){
       h.pos ??= [];               // クラブをタップした位置（clubs と同じ並び）
       while (h.pos.length < h.clubs.length) h.pos.push(null);
       h.penAt ??= [];             // 罰打を入れた時点で記録済みだったショット数
+      h.miss ??= [];              // ショットごとのミス（top / half / duff / null。clubs と同じ並び）
+      while (h.miss.length < h.clubs.length) h.miss.push(null);
       h.nine ??= h.no <= 9 ? 'out' : 'in';
       h.hn ??= h.no <= 9 ? h.no : h.no - 9;   // コース内のホール番号（1〜9）
     });
@@ -542,6 +563,7 @@ function applyRoundEdit(){
     // Parを直していない（＝前のホールの登録どおり）なら、新しいホールの登録に合わせる。新しく作ったゴルフ場ならそのまま
     if (!isNew && ng && olds[i] && h.par === olds[i].par) h.par = ng.par;
     if (h.par < 4) h.fw = null;
+    if (h.par !== 3) h.gr = null;
     h.nine = n.id; h.no = nineStart(n.name) + h.hn - 1;
   });
   r.club = r.course = name;
@@ -563,9 +585,54 @@ function stepperMini(label, key, v){
 }
 
 function startLabel(r){ return r.nineNames.join('→'); }
+// ミスを付けるショット（選んでいなければ最後のショット）
+function selShot(h){ return ui.shotSel != null && ui.shotSel < h.clubs.length ? ui.shotSel : h.clubs.length - 1; }
+
+// グリーンモード：グリーンに乗ったら、パットの入力だけの画面にする
+function viewGreen(r, i){
+  const h = r.holes[i], pos = r.order.indexOf(i), prev = r.order[pos - 1], next = r.order[pos + 1], last = next == null;
+  const s = stats(r.holes), rel = h.strokes != null ? h.strokes - h.par : null;
+  const penN = (h.ob || 0) + (h.pen || 0), sum = h.putts != null && h.clubs.length ? h.clubs.length + h.putts + penN : null;
+  return `
+  <div class="round-head">
+    <div><div class="course">${esc(r.course)}</div><div class="sub">${fmtDate(r.date)} ・ ${startLabel(r)}</div></div>
+    <div class="total"><div class="sub">${s.holes}ホール終了</div>
+      <div class="big2">${s.holes ? s.strokes : '–'}<span class="rel">${s.holes ? signed(s.strokes - s.par) : ''}</span></div></div>
+  </div>
+  <section class="card green-mode">
+    <div class="hole-nav">
+      <button class="nav-btn" data-act="go" data-v="${prev}" ${prev==null?'disabled':''} aria-label="前のホール">‹</button>
+      <div class="hole-title"><span class="hole-no">${h.no}</span><span class="unit">番 Par${h.par}</span><div class="gm-tag">⛳ グリーンモード</div></div>
+      <button class="nav-btn" data-act="go" data-v="${next}" ${last?'disabled':''} aria-label="次のホール">›</button>
+    </div>
+    ${h.clubs.length ? `<div class="sub" style="text-align:center">${h.clubs.length}打${penN ? `＋罰打${penN}` : ''}でオン（${h.clubs.map(esc).join(' › ')}）</div>` : ''}
+
+    <div class="lbl">ファーストパットの距離</div>
+    <div class="seg wide">${PD.map((t, k) => `<button class="chip sm ${h.pd === k ? 'on' : ''}" data-act="pd" data-v="${k}">${t}</button>`).join('')}</div>
+
+    <div class="lbl">ファーストパットの結果</div>
+    <div class="seg wide">${PM.map(([v, t]) => `<button class="chip sm ${h.pm === v ? 'on' : ''}" data-act="pm" data-v="${v}">${t}</button>`).join('')}</div>
+
+    <div class="lbl">パット数</div>
+    <div class="seg wide big">${[1,2,3,4,5].map(p => `<button class="chip ${h.putts===p?'on':''}" data-act="putts" data-v="${p}">${p}</button>`).join('')}</div>
+
+    <div class="lbl">打数 ${sum != null ? `<span class="sub">ショット${h.clubs.length}＋パット${h.putts}${penN ? `＋罰打${penN}` : ''}＝${sum}</span>` : ''}</div>
+    <div class="stepper">
+      <button data-act="strokes" data-d="-1" aria-label="1打減らす">−</button>
+      <div class="val">${h.strokes ?? '–'}<div class="relname">${rel == null ? '未入力' : relName(rel)}</div></div>
+      <button data-act="strokes" data-d="1" aria-label="1打増やす">＋</button>
+    </div>
+    ${sum != null && h.strokes !== sum ? `<button class="link" data-act="setstrokes" data-v="${sum}">打数を${sum}にする</button>` : ''}
+
+    <button class="primary" data-act="${last ? 'finish' : 'go'}" data-v="${next}">${last ? 'ラウンド終了・保存' : `${holeName(nineNameOf(r, r.holes[next]), r.holes[next].no)}ホールへ ›`}</button>
+    <div class="row-btns" style="justify-content:center"><button class="link" data-act="greenexit">通常の入力画面に戻る</button></div>
+  </section>
+  <section class="card">${scoreGrid(r, {live:true})}${legend()}</section>`;
+}
 
 function viewHole(){
   const r = active(), i = ui.hole, h = r.holes[i];
+  if (ui.greenHole === i) return viewGreen(r, i);
   const s = stats(r.holes);
   const rel = h.strokes != null ? h.strokes - h.par : null;
   const gir = h.strokes != null && h.putts != null ? (h.strokes - h.putts <= h.par - 2) : null;
@@ -605,19 +672,25 @@ function viewHole(){
     <div class="lbl">パット数</div>
     <div class="seg wide">${[0,1,2,3,4].map(p => `<button class="chip ${h.putts===p?'on':''}" data-act="putts" data-v="${p}">${p}</button>`).join('')}</div>
 
+    <button class="secondary gm-open" data-act="greenon">⛳ グリーンモード</button>
+
     ${h.par >= 4 ? `<div class="lbl">ティーショット</div><div class="seg wide">
       ${[['left','← 左'],['hit','FWキープ'],['right','右 →']].map(([v,t]) =>
-        `<button class="chip ${h.fw===v?'on':''}" data-act="fw" data-v="${v}">${t}</button>`).join('')}</div>` : ''}
+        `<button class="chip ${h.fw===v?'on':''}" data-act="fw" data-v="${v}">${t}</button>`).join('')}</div>`
+    : `<div class="lbl">ティーショット（グリーン）</div><div class="seg wide">
+      ${P3.map(([v,t]) => `<button class="chip sm ${h.gr===v?'on':''}" data-act="gr" data-v="${v}">${t}</button>`).join('')}</div>`}
 
     <div class="lbl">使ったクラブ <span class="sub">${db.settings.gps ? 'ボールの横で、打つ前にタップ' : '打った順にタップ'}（パットは除く）</span></div>
     <div class="shots">${h.clubs.length
       ? h.clubs.map((c, k) => {
           const p = h.pos[k], gc = holeGeo(r, h)?.c;
           const y = p && gc ? fmtY(distY([p.lat, p.lng], gc)) + 'y' : p ? '📍' : db.settings.gps ? '位置なし' : '';
-          return `<span class="shot"><small>${k+1}</small>${esc(c)}${y ? `<em>${y}</em>` : ''}</span>`;
+          return `<button class="shot ${k === selShot(h) ? 'sel' : ''}" data-act="shotsel" data-v="${k}" aria-label="${k+1}打目を選ぶ"><small>${k+1}</small>${esc(c)}${y ? `<em>${y}</em>` : ''}${h.miss[k] ? `<i class="miss">${MISS[h.miss[k]]}</i>` : ''}</button>`;
         }).join('<span class="arr">›</span>')
         + `<button class="undo" data-act="clubundo" aria-label="最後に入れたクラブを取り消す">⌫</button>`
       : '<span class="sub">未記録</span>'}</div>
+    ${h.clubs.length ? `<div class="missrow"><span class="sub">${selShot(h) + 1}打目（${esc(h.clubs[selShot(h)])}）</span>${Object.entries(MISS).map(([k, t]) =>
+      `<button class="chip xs ${h.miss[selShot(h)] === k ? 'on' : ''}" data-act="miss" data-v="${k}">${t}</button>`).join('')}</div>` : ''}
     <div class="clubs">${shotClubs.length
       ? shotClubs.map(c => `<button class="chip sm" data-act="club" data-v="${esc(c)}">${esc(c)}</button>`).join('')
       : '<span class="sub">「設定」タブでクラブを登録してください</span>'}</div>
@@ -672,13 +745,13 @@ function scoreGrid(r, {live=false, full=false} = {}){
     const idx = r.order.slice(k, k+9), hs = idx.map(i => r.holes[i]), s = stats(hs);
     const parSum = hs.reduce((a,h) => a + h.par, 0);
     const go = j => live ? `data-act="go" data-v="${idx[j]}"` : '';
-    const fwMark = h => h.par < 4 ? '' : h.fw === 'hit' ? '○' : h.fw === 'left' ? '←' : h.fw === 'right' ? '→' : '';
+    const fwMark = h => h.par < 4 ? ({ on: '○', short: '手', over: '奥', left: '←', right: '→' }[h.gr] || '') : h.fw === 'hit' ? '○' : h.fw === 'left' ? '←' : h.fw === 'right' ? '→' : '';
     out.push(`<table class="sc">
       <tr class="hd"><th>${esc(nineNameOf(r, hs[0]))}</th>${hs.map((h,j) => `<th ${go(j)} class="${live && ui.hole===idx[j] ? 'cur':''}">${h.no}</th>`).join('')}<th>計</th></tr>
       <tr class="par"><td>Par</td>${hs.map(h => `<td>${h.par}</td>`).join('')}<td>${parSum}</td></tr>
       <tr><td>打数</td>${hs.map((h,j) => `<td ${go(j)}><span class="mk ${mkClass(h)}">${h.strokes ?? ''}</span></td>`).join('')}<td>${s.holes ? s.strokes : ''}</td></tr>
       <tr><td>パット</td>${hs.map(h => `<td>${h.putts ?? ''}</td>`).join('')}<td>${s.puttHoles ? s.putts : ''}</td></tr>
-      ${full ? `<tr><td>FW</td>${hs.map(h => `<td>${fwMark(h)}</td>`).join('')}<td>${s.fwAll ? `${s.fwHit}/${s.fwAll}` : ''}</td></tr>
+      ${full ? `<tr><td>1打目</td>${hs.map(h => `<td>${fwMark(h)}</td>`).join('')}<td>${s.fwAll ? `${s.fwHit}/${s.fwAll}` : ''}</td></tr>
       <tr><td>OB</td>${hs.map(h => `<td>${h.ob || ''}</td>`).join('')}<td>${s.ob || ''}</td></tr>
       <tr><td>バンカー</td>${hs.map(h => `<td>${h.sand || ''}</td>`).join('')}<td>${s.sand || ''}</td></tr>` : ''}
     </table>`);
@@ -697,7 +770,7 @@ function clubLog(r){
   ${anyPos ? '<p class="hint" style="margin-top:0">「地図」で打った位置を見られます。グリーンが未登録のホールは、その地図で登録すると距離が出ます。</p>' : ''}
   <div class="cl-list">${rows.map(h => {
     const ds = shotDists(h, holeGeo(r, h)?.c);
-    return `<div class="cl"><span class="no">${esc(shortLabel(nineNameOf(r, h), h.hn))}</span><span class="cs">${h.clubs.map((c, k) => esc(c) + (ds[k] != null ? `<small> ${fmtY(ds[k])}y</small>` : '')).join(' › ')}${h.putts ? ` › <span class="sub">${h.putts}パット</span>` : ''}</span>
+    return `<div class="cl"><span class="no">${esc(shortLabel(nineNameOf(r, h), h.hn))}</span><span class="cs">${h.clubs.map((c, k) => esc(c) + (ds[k] != null ? `<small> ${fmtY(ds[k])}y</small>` : '') + (h.miss[k] ? `<i class="miss">${MISS[h.miss[k]]}</i>` : '')).join(' › ')}${h.putts ? ` › <span class="sub">${h.putts}パット${h.pd != null ? `（${PD[h.pd]}）` : ''}</span>` : ''}</span>
     ${h.pos.some(Boolean) ? `<button class="link" data-act="recmap" data-v="${r.id}" data-nine="${esc(h.nine)}" data-hn="${h.hn}">地図 ›</button>` : ''}</div>`;
   }).join('')}</div>`;
 }
@@ -723,7 +796,7 @@ function clubStats(rounds){
     h.clubs.forEach((c, k) => {
       const o = cs[c] ??= { use: 0, tee: 0, fwAll: 0, fwHit: 0, dSum: 0, dN: 0 };
       o.use++;
-      if (ds[k] != null){ o.dSum += ds[k]; o.dN++; }
+      if (ds[k] != null && !h.miss[k]){ o.dSum += ds[k]; o.dN++; }
       if (k === 0 && h.par >= 4){ o.tee++; if (h.fw){ o.fwAll++; if (h.fw === 'hit') o.fwHit++; } }
     });
   }
@@ -739,7 +812,51 @@ function clubStats(rounds){
       <td>${o.dN ? `${Math.round(o.dSum / o.dN)}y<div class="dn">${o.dN}回</div>` : ''}</td>
       <td>${o.tee || ''}</td><td>${o.fwAll ? Math.round(o.fwHit / o.fwAll * 100) + '%' : ''}</td></tr>`; }).join('')}
   </table><p class="hint">ティーショット・FWキープ率は、Par4・5の1打目で使ったクラブで集計しています。<br>
-  平均飛距離は、クラブをタップしたときのGPSの位置から、次に打った位置まで（最後のショットはグリーン中央まで）。OB・ペナルティになったショットと、精度の低い位置は除いています。</p>`;
+  平均飛距離は、クラブをタップしたときのGPSの位置から、次に打った位置まで（最後のショットはグリーン中央まで）。OB・ペナルティになったショット、トップ・ハーフトップ・ダフリを付けたショット、精度の低い位置は除いています。</p>`;
+}
+
+// 分析：クラブ別のミスショット
+function missStats(rs){
+  const cs = {};
+  for (const r of rs) for (const h of r.holes) h.clubs.forEach((c, k) => {
+    const o = cs[c] ??= { n: 0, top: 0, half: 0, duff: 0 };
+    o.n++; if (h.miss[k]) o[h.miss[k]]++;
+  });
+  const names = Object.keys(cs).filter(c => cs[c].top + cs[c].half + cs[c].duff);
+  if (!names.length) return '<p class="empty">入力画面で打ったクラブの下の「トップ・ハーフトップ・ダフリ」を押すと、ここに集計が出ます。</p>';
+  const rank = c => { const i = db.bag.indexOf(c); return i < 0 ? 999 : i; };
+  names.sort((a, b) => rank(a) - rank(b));
+  const cell = (o, k) => o[k] ? `${o[k]}<div class="dn">${Math.round(o[k] / o.n * 100)}%</div>` : '';
+  return `<table class="ct ms">
+    <tr><th>クラブ</th><th>ショット</th><th>トップ</th><th>ハーフ<br>トップ</th><th>ダフリ</th><th>ミス率</th></tr>
+    ${names.map(c => { const o = cs[c], m = o.top + o.half + o.duff; return `<tr><td class="nm">${esc(c)}</td><td>${o.n}</td>
+      <td>${cell(o, 'top')}</td><td>${cell(o, 'half')}</td><td>${cell(o, 'duff')}</td><td><b>${Math.round(m / o.n * 100)}%</b></td></tr>`; }).join('')}
+  </table><p class="hint">％は、そのクラブで打ったショットのうちの割合です。</p>`;
+}
+// 分析：Par3のティーショットの結果
+function p3Stats(rs){
+  const hs = rs.flatMap(r => r.holes).filter(h => h.par === 3 && h.gr);
+  if (!hs.length) return '<p class="empty">Par3で「ティーショット（グリーン）」を入れると、ここに集計が出ます。</p>';
+  const order = ['on', 'short', 'over', 'left', 'right'], cnt = Object.fromEntries(order.map(k => [k, 0]));
+  hs.forEach(h => cnt[h.gr]++);
+  const max = Math.max(...Object.values(cnt), 1);
+  return `<div class="bars">${order.map(k => { const p = Math.round(cnt[k] / hs.length * 100); return `<div class="br"><span class="nm">${P3_NAME[k]}</span>
+    <div class="track"><div class="fill" style="width:${cnt[k] / max * 100}%"></div></div><span class="vl">${p}%<span>${cnt[k]}回</span></span></div>`; }).join('')}</div>
+    <p class="hint">${hs.length}ホール。外したときに多いのは：${order.filter(k => k !== 'on' && cnt[k]).sort((a, b) => cnt[b] - cnt[a]).slice(0, 2).map(k => P3_NAME[k]).join('・') || 'なし'}</p>`;
+}
+// 分析：ファーストパットの距離別のパット数
+function puttStats(rs){
+  const hs = rs.flatMap(r => r.holes).filter(h => h.pd != null && h.putts != null && h.putts > 0);
+  if (!hs.length) return '<p class="empty">グリーンモードで「ファーストパットの距離」を入れると、ここに集計が出ます。</p>';
+  const rows = PD.map((t, k) => {
+    const x = hs.filter(h => h.pd === k), n = x.length;
+    return n ? `<tr><td class="nm">${t}</td><td>${n}</td><td>${(x.reduce((a, h) => a + h.putts, 0) / n).toFixed(2)}</td>
+      <td>${Math.round(x.filter(h => h.putts === 1).length / n * 100)}%</td><td>${Math.round(x.filter(h => h.putts >= 3).length / n * 100)}%</td></tr>` : '';
+  }).join('');
+  const pms = rs.flatMap(r => r.holes).filter(h => h.pm && h.pm !== 'in'), pc = k => pms.filter(h => h.pm === k).length;
+  return `<table class="ct">
+    <tr><th>距離</th><th>回数</th><th>平均<br>パット</th><th>1パット</th><th>3パット<br>以上</th></tr>${rows}
+  </table>${pms.length ? `<p class="hint">ファーストパットを外したとき（${pms.length}回）：ショート ${Math.round(pc('short') / pms.length * 100)}%・オーバー ${Math.round(pc('over') / pms.length * 100)}%・左 ${Math.round(pc('left') / pms.length * 100)}%・右 ${Math.round(pc('right') / pms.length * 100)}%</p>` : ''}`;
 }
 
 function viewHistory(){
@@ -788,6 +905,8 @@ function viewSettings(){
     <p class="hint">オンにすると、グリーンまでの距離を表示し、クラブをタップした場所を記録します（残り距離別の上がり打数の集計に使います）。ラウンド中だけ動かしますが、電池の減りは少し早くなります。</p>
     <div class="row"><span>次のティーで自動でホールを切り替える</span><button class="chip ${db.settings.autoNext ? 'on' : ''}" data-act="autonext">${db.settings.autoNext ? 'オン' : 'オフ'}</button></div>
     <p class="hint">ティーの位置を登録していないホールは、前回そのホールで1打目を打った場所を使います。初めてのゴルフ場では、2回目のラウンドから働きます。</p>
+    <div class="row"><span>グリーンに着いたら自動でグリーンモード</span><button class="chip ${db.settings.autoGreen ? 'on' : ''}" data-act="autogreen">${db.settings.autoGreen ? 'オン' : 'オフ'}</button></div>
+    <p class="hint">グリーン位置を登録してあるホールで、クラブを1本以上記録していて、パット数が未入力のときに切り替わります。入力画面の「⛳ グリーンモード」からいつでも開けます。</p>
   </section>
   <h2 class="sec">マイバッグ <span class="sub">${db.bag.length}本</span></h2>
   <section class="card">
@@ -902,7 +1021,9 @@ function holeHistory(club, nine, hn){
       ${tile('平均打数', avg.toFixed(1), `${signed(+(avg - par).toFixed(1))}・ベスト ${best}（${s.holes}回）`)}
       ${tile('平均パット', s.puttHoles ? (s.putts / s.puttHoles).toFixed(1) : '–', s.puttHoles ? `3パット ${s.three}回` : '')}
       ${par >= 4 ? tile('FWキープ', pct(s.fwHit, s.fwAll), s.fwAll ? `${s.fwHit} / ${s.fwAll}回` : '') : tile('パーオン', pct(s.gir, s.girAll), s.girAll ? `${s.gir} / ${s.girAll}回` : '')}
-      ${par >= 4 ? tile('ティーショット後の残り', rem.length ? Math.round(rem.reduce((a, v) => a + v, 0) / rem.length) + '<small>y</small>' : '–', rem.length ? `平均（${rem.length}回）` : 'GPSで記録すると出ます') : tile('OB・ペナルティ', s.ob + s.pen, `${s.holes}回で`)}
+      ${par >= 4 ? tile('ティーショット後の残り', rem.length ? Math.round(rem.reduce((a, v) => a + v, 0) / rem.length) + '<small>y</small>' : '–', rem.length ? `平均（${rem.length}回）` : 'GPSで記録すると出ます') : (() => { const g = hs.filter(h => h.gr); if (!g.length) return tile('OB・ペナルティ', s.ob + s.pen, `${s.holes}回で`);
+        const c = k => g.filter(h => h.gr === k).length;
+        return tile('ティーショットのオン率', pct(c('on'), g.length), ['short', 'over', 'left', 'right'].filter(k => c(k)).map(k => `${P3_NAME[k]}${c(k)}`).join('・')); })()}
     </div>
     <div class="sub">内訳：${[[e + b, 'バーディ以上'], [p, 'パー'], [bo, 'ボギー'], [d, 'ダボ以上']].filter(x => x[0]).map(([k, t]) => `${t} ${k}`).join('・')}${tee ? `　ティーショット：${tee}` : ''}</div>
     <h3 style="margin-top:12px">最近のプレー</h3>
@@ -954,7 +1075,10 @@ function viewStats(){
   <section class="card"><h3>Par別の平均打数</h3><div class="parg">${parCell(3)}${parCell(4)}${parCell(5)}</div></section>
   <section class="card"><h3>スコアの内訳</h3><div class="bars">${bars}</div></section>
   <section class="card"><h3>残り距離別の上がり打数</h3>${upTable(rs)}</section>
-  <section class="card"><h3>クラブ別</h3>${clubStats(rs)}</section>`;
+  <section class="card"><h3>クラブ別</h3>${clubStats(rs)}</section>
+  <section class="card"><h3>ミスショット</h3>${missStats(rs)}</section>
+  <section class="card"><h3>Par3のティーショット</h3>${p3Stats(rs)}</section>
+  <section class="card"><h3>パット（ファーストパットの距離別）</h3>${puttStats(rs)}</section>`;
 }
 
 /* ---------- スコア推移グラフ ---------- */
@@ -1132,6 +1256,7 @@ document.addEventListener('visibilitychange', gpsSync);
 function gpsUpdate(moved){
   const r = active();
   if (moved && r && ui.tab === 'round' && !ui.holeInfo && db.settings.autoNext && autoNext(r)) return;
+  if (moved && r && ui.tab === 'round' && !ui.holeInfo && !ui.roundEdit && db.settings.autoGreen && autoGreen(r)) return;
   if (r && ui.tab === 'round'){
     const g = holeGeo(r, r.holes[ui.hole]), f = freshFix();
     const hl = $('#hzlist');
@@ -1148,6 +1273,23 @@ function gpsUpdate(moved){
     if (a) a.textContent = f ? `${g?.c ? 'ヤード ・ ' : ''}GPS精度 ±${Math.round(f.acc)}m${f.acc > 25 ? '（低め）' : ''}` : gps.err || '現在地を取得中…';
   }
   if (mapCtx && mapCtx.mode === 'play' && !mapCtx.dragging) drawMap(false);
+}
+
+// グリーンモードでパット数を入れたとき、打数が未入力ならショット＋パット＋罰打を入れる
+function autoStrokes(h){
+  if (h.strokes == null && h.putts != null && h.clubs.length) h.strokes = h.clubs.length + h.putts + (h.ob || 0) + (h.pen || 0);
+}
+// グリーンに着いたら（まだパット未入力のホールで）自動でグリーンモードにする
+function autoGreen(r){
+  const f = freshFix(), i = ui.hole, h = r.holes[i];
+  if (!f || f.acc > 20 || ui.greenHole === i || h.putts != null || !h.clubs.length || ui.greenOff.has(r.id + ':' + i)) return false;
+  const g = holeGeo(r, h);
+  if (!g?.c) return false;
+  // 手前・奥が登録してあれば、グリーンの大きさに合わせる（無ければ中央から15y以内）
+  const rad = g.f && g.b ? Math.max(10, distY(g.f, g.b) / 2 + 3) : 15;
+  if (distY([f.lat, f.lng], g.c) > rad) return false;
+  ui.greenHole = i; render(); scrollTo(0, 0);
+  return true;
 }
 
 // 次のホールのティーに着いたら、自動でそのホールの入力画面に切り替える
@@ -1649,7 +1791,7 @@ function startRound(){
   // ホールはプレーする順に並べる（前半コースの1〜9番 → 後半コースの1〜9番）
   const holes = nines.flatMap(n => n.holes.map((g, i) => ({
     nine: n.id, hn: i + 1, no: nineStart(n.name) + i, par: g.par,
-    strokes: null, putts: null, fw: null, ob: 0, pen: 0, sand: 0, clubs: [], pos: [], penAt: [] })));
+    strokes: null, putts: null, fw: null, ob: 0, pen: 0, sand: 0, clubs: [], pos: [], penAt: [], miss: [] })));
   const r = { id: uid(), created: Date.now(), date: $('#f-date').value || today(), club: name, course: name,
               nines: nines.map(n => n.id), nineNames: nines.map(n => n.name), done: false, holes, order: holes.map((_, i) => i),
               tee: club.tees.includes(ui.newTee) ? ui.newTee : club.tees.includes(DEF_TEE) ? DEF_TEE : club.tees[0],
@@ -1962,7 +2104,7 @@ document.addEventListener('click', e => {
       $('#ninesel').innerHTML = nineSelector(); return;
     }
     case 'start': startRound(); return;
-    case 'go': if (r && v !== '' && +v >= 0 && +v < r.holes.length){ ui.hole = +v; ui.autoMsg = null; render(); scrollTo({ top: 0, behavior: 'smooth' }); } return;
+    case 'go': if (r && v !== '' && +v >= 0 && +v < r.holes.length){ ui.hole = +v; ui.autoMsg = null; ui.shotSel = null; render(); scrollTo({ top: 0, behavior: 'smooth' }); } return;
     // 地図・GPS
     case 'mapedit': { const c = t.dataset.club || r?.club; if (c) openMap('edit', c, t.dataset.nine, +v || 1); return; }
     case 'mapplay': if (r) openMap('play', r.club, h.nine, h.hn); return;
@@ -2033,6 +2175,7 @@ document.addEventListener('click', e => {
     case 'maptgtclear': mapCtx.target = null; drawMap(false); return;
     case 'gpstoggle': db.settings.gps = !db.settings.gps; save(); render(); return;
     case 'autonext': db.settings.autoNext = !db.settings.autoNext; save(); render(); return;
+    case 'autogreen': db.settings.autoGreen = !db.settings.autoGreen; save(); render(); return;
     // ゴルフ場・コース構成
     case 'clubadd': {
       const name = $('#newCourse').value.trim(); if (!name) return;
@@ -2107,10 +2250,22 @@ document.addEventListener('click', e => {
   }
   if (!h) return;
   switch (a){
-    case 'par': h.par = +v; if (h.par < 4) h.fw = null; break;
+    case 'par': h.par = +v; if (h.par < 4) h.fw = null; if (h.par !== 3) h.gr = null; break;
+    case 'gr': h.gr = h.gr === v ? null : v; break;
+    case 'shotsel': ui.shotSel = +v; render(); return;
+    case 'miss': { const k = selShot(h); if (k < 0) return; h.miss[k] = h.miss[k] === v ? null : v; break; }
+    case 'greenon': ui.greenHole = ui.hole; ui.greenOff.delete(r.id + ':' + ui.hole); render(); scrollTo(0, 0); return;
+    case 'greenexit': ui.greenHole = null; ui.greenOff.add(r.id + ':' + ui.hole); render(); return;
+    case 'pd': h.pd = h.pd === +v ? null : +v; break;
+    case 'pm': {
+      h.pm = h.pm === v ? null : v;
+      if (h.pm === 'in') h.putts = 1; else if (h.putts === 1 && v !== 'in' && h.pm) h.putts = null;
+      autoStrokes(h); break;
+    }
+    case 'setstrokes': h.strokes = +v; break;
     case 'strokes': { const d = +t.dataset.d; h.strokes = h.strokes == null ? (d > 0 ? h.par : h.par - 1) : Math.max(1, h.strokes + d); break; }
     case 'setrel': h.strokes = h.par + (+v); break;
-    case 'putts': h.putts = h.putts === +v ? null : +v; break;
+    case 'putts': h.putts = h.putts === +v ? null : +v; if (ui.greenHole === ui.hole) autoStrokes(h); break;
     case 'fw': h.fw = h.fw === v ? null : v; break;
     case 'cnt': {
       const k = t.dataset.k, old = h[k] || 0;
@@ -2121,11 +2276,11 @@ document.addEventListener('click', e => {
     }
     case 'club': {
       const f = db.settings.gps ? freshFix() : null;
-      h.clubs.push(v);
+      h.clubs.push(v); h.miss.push(null); ui.shotSel = null;
       h.pos.push(f ? { lat: +f.lat.toFixed(6), lng: +f.lng.toFixed(6), acc: Math.round(f.acc) } : null);
       break;
     }
-    case 'clubundo': h.clubs.pop(); h.pos.pop(); break;
+    case 'clubundo': h.clubs.pop(); h.pos.pop(); h.miss.pop(); ui.shotSel = null; break;
     default: return;
   }
   save(); render();
