@@ -143,6 +143,16 @@ button.shot{background:none;border:0;padding:2px 3px;color:inherit;font:inherit;
 .pr-strip .g{background:var(--accent);color:var(--accent-ink)}
 .pr-strip .b{background:var(--surface-2);color:var(--text-2);border:1px solid var(--border)}
 .pr-out .chip{font-size:17px}
+.pr-mode{margin-top:12px}
+.pr-bat{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.pr-bat .pb{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2)}
+.pr-bat .pb.good{border:2px solid var(--accent)}
+.pr-bat .nm{flex:1;font-weight:700}
+.pr-bat button{width:48px;height:44px;border:1px solid var(--border);border-radius:10px;background:var(--surface);font-size:20px;font-weight:700}
+.pr-bat .p5{font-size:14px}
+.pr-bat b{min-width:2ch;text-align:center;font-size:24px;font-variant-numeric:tabular-nums}
+.cb-btn{display:block;margin:-2px 0 6px;font-size:13px}
+.cb-on{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;margin-bottom:6px;border-radius:10px;background:var(--accent-soft);font-size:13px}
 .pr-out .chip.good{border:2px solid var(--accent);color:var(--accent)}
 .pr-st{padding:10px 0;border-bottom:1px solid var(--border)}
 .pr-st:first-child{padding-top:0}
@@ -374,7 +384,7 @@ const TEE_PRESETS = ['チャンピオン', 'バック', 'レギュラー', 'フ�
 const GREEN_PAIRS = ['A/B', '左/右', 'ベント/高麗'];
 
 let db = load();
-const ui = { pplace: 'green', pdrill: 'ladder', pdist: null, phow: false, pmore: false, pmenu: null, phist: null, pdone: null, tab: 'round', hole: 0, detail: null, range: 10, newHoles: 18, newFront: 'out', newBack: 'in', clubOpen: null, autoDone: new Set(), autoMsg: null,
+const ui = { pbat: {}, clubBatch: null, pplace: 'green', pdrill: 'ladder', pdist: null, phow: false, pmore: false, pmenu: null, phist: null, pdone: null, tab: 'round', hole: 0, detail: null, range: 10, newHoles: 18, newFront: 'out', newBack: 'in', clubOpen: null, autoDone: new Set(), autoMsg: null,
              shotSel: null,            // ミスを付けるショット（null なら最後のショット）
              greenHole: null,          // グリーンモードを表示しているホール
              greenOff: new Set() };    // グリーンモードを自分で閉じたホール（自動で開き直さない）
@@ -710,7 +720,10 @@ function viewHole(){
     ${autoBanner(r)}
     ${gpsCard(r, h)}
     ${memoLine(r, h)}
-    <div class="lbl">使ったクラブ <span class="sub">${db.settings.gps ? 'ボールの横で、打つ前にタップ' : '打った順にタップ'}（パットは除く）</span></div>
+    <div class="lbl">使ったクラブ <span class="sub">${db.settings.gps && ui.clubBatch !== i ? 'ボールの横で、打つ前にタップ' : '打った順にタップ'}（パットは除く）</span></div>
+    ${!db.settings.gps ? '' : ui.clubBatch === i
+      ? `<div class="cb-on"><span>📝 <b>まとめて入力中</b>：GPSの位置は記録しません</span><button class="link" data-act="cbatch">終える</button></div>`
+      : `<button class="link sm cb-btn" data-act="cbatch">このホールのクラブをまとめて入力 ›</button>`}
     <div class="shots">${h.clubs.length
       ? h.clubs.map((c, k) => {
           const p = h.pos[k], gc = holeGeo(r, h)?.c;
@@ -1186,7 +1199,8 @@ function viewPracticeNow(cur){
   const total = cur.sets.reduce((a, x) => a + x.res.length, 0);
   const list = placeDrills(cur.place);
   const others = DRILLS.filter(x => !list.includes(x));
-  const breakdown = s && dr.out.length > 2 ? dr.out.map(o => `${o[1]} ${s.res.filter(c => c === o[0]).length}`).join('・') : '';
+  const pm = db.settings.pmode || 'one', batN = dr.out.reduce((a, o) => a + (ui.pbat[o[0]] || 0), 0);
+  const breakdown = s && (dr.out.length > 2 || s.bat) ? dr.out.map(o => `${o[1]} ${s.res.filter(c => c === o[0]).length}`).join('・') : '';
   return `<div class="round-head"><div><div class="course">パット練習</div><div class="sub">${fmtDate(cur.date)} ・ ${PLACE[cur.place]} ・ ${total}球</div></div>
     <button class="secondary" data-act="pend">終了</button></div>
   <section class="card">
@@ -1197,13 +1211,19 @@ function viewPracticeNow(cur){
     ${ui.phow ? drillHow(dr) : ''}
     <div class="lbl">距離</div>
     <div class="seg wide">${dr.dists.map(x => `<button class="chip ${x === dist ? 'on' : ''}" data-act="pdist" data-v="${esc(x)}">${x}</button>`).join('')}</div>
+    <div class="seg wide pr-mode">${[['one', '1球ずつ入力'], ['batch', 'まとめて入力']].map(([k, t]) => `<button class="chip sm ${pm === k ? 'on' : ''}" data-act="pmode" data-v="${k}">${t}</button>`).join('')}</div>
     <div class="pr-now">
       <div><span class="big2">${n ? Math.round(g / n * 100) : '–'}<small>%</small></span><span class="sub"> ${n}球中 ${dr.out.find(o => o[2])[1]} ${g}</span></div>
-      ${s ? `<div class="sub">連続 <b>${streak(s)}</b>（最高 ${bestStreak(s)}）${breakdown ? ` ・ ${breakdown}` : ''}</div>` : '<div class="sub">1球打つごとに、下のボタンを押してください。</div>'}
-      <div class="pr-strip">${s ? s.res.slice(-20).map(c => { const o = dr.out.find(x => x[0] === c); return `<span class="${o[2] ? 'g' : 'b'}">${o[3]}</span>`; }).join('') : ''}</div>
+      ${s ? `<div class="sub">${s.bat ? '' : `連続 <b>${streak(s)}</b>（最高 ${bestStreak(s)}）`}${breakdown ? `${s.bat ? '' : ' ・ '}${breakdown}` : ''}</div>`
+        : `<div class="sub">${pm === 'batch' ? '何球か打ったら、結果ごとの球数を入れて「記録する」を押してください。' : '1球打つごとに、下のボタンを押してください。'}</div>`}
+      <div class="pr-strip">${s && !s.bat ? s.res.slice(-20).map(c => { const o = dr.out.find(x => x[0] === c); return `<span class="${o[2] ? 'g' : 'b'}">${o[3]}</span>`; }).join('') : ''}</div>
     </div>
-    <div class="seg wide big pr-out">${dr.out.map(o => `<button class="chip ${o[2] ? 'good' : ''}" data-act="pres" data-v="${o[0]}">${o[1]}</button>`).join('')}</div>
-    <div class="row-btns"><button class="link" data-act="pundo" ${cur.log?.length ? '' : 'disabled'}>⌫ 1球取り消す</button><span class="sub" style="margin-left:auto">🎯 目標：${dr.goal}</span></div>
+    ${pm === 'batch' ? `<div class="pr-bat">${dr.out.map(o => `<div class="pb ${o[2] ? 'good' : ''}"><span class="nm">${o[1]}</span>
+        <button data-act="pbat" data-v="${o[0]}" data-d="-1" aria-label="${o[1]}を1減らす">−</button><b>${ui.pbat[o[0]] || 0}</b>
+        <button data-act="pbat" data-v="${o[0]}" data-d="1" aria-label="${o[1]}を1増やす">＋</button><button class="p5" data-act="pbat" data-v="${o[0]}" data-d="5" aria-label="${o[1]}を5増やす">+5</button></div>`).join('')}</div>
+      <button class="primary" data-act="pbatok" ${batN ? '' : 'disabled'}>${batN ? `${batN}球を記録する` : '球数を入れてください'}</button>`
+    : `<div class="seg wide big pr-out">${dr.out.map(o => `<button class="chip ${o[2] ? 'good' : ''}" data-act="pres" data-v="${o[0]}">${o[1]}</button>`).join('')}</div>`}
+    <div class="row-btns"><button class="link" data-act="pundo" ${cur.log?.length ? '' : 'disabled'}>⌫ ${typeof cur.log?.[cur.log.length - 1] === 'object' ? `まとめて入れた${cur.log[cur.log.length - 1].n}球を取り消す` : '1球取り消す'}</button><span class="sub" style="margin-left:auto">🎯 目標：${dr.goal}</span></div>
   </section>
   ${cur.sets.some(x => x.res.length) ? `<section class="card"><h3>今日の練習</h3>${setRows(cur.sets)}</section>` : ''}
   <section class="card"><h3>メモ</h3>
@@ -1214,7 +1234,7 @@ function viewPracticeNow(cur){
 function setRows(sets){
   return `<table class="ct pr-t"><tr><th>練習</th><th>球数</th><th>成功</th><th>連続<br>最高</th></tr>
     ${sets.filter(x => x.res.length).map(x => { const dr = drillOf(x.d), g = setGood(x);
-      return `<tr><td class="nm">${dr.name} <span class="sub">${esc(x.dist)}</span></td><td>${x.res.length}</td><td><b>${rateTxt(g, x.res.length)}</b><div class="dn">${g}球</div></td><td>${bestStreak(x)}</td></tr>`; }).join('')}</table>`;
+      return `<tr><td class="nm">${dr.name} <span class="sub">${esc(x.dist)}</span></td><td>${x.res.length}</td><td><b>${rateTxt(g, x.res.length)}</b><div class="dn">${g}球</div></td><td>${x.bat ? '–' : bestStreak(x)}</td></tr>`; }).join('')}</table>`;
 }
 
 // 練習の成績：練習・距離ごとの成功率と、最近の推移
@@ -1480,8 +1500,10 @@ document.addEventListener('visibilitychange', gpsSync);
 // GPSの値が変わったら、画面全体は描き直さずに距離の数字だけ更新する
 function gpsUpdate(moved){
   const r = active();
-  if (moved && r && ui.tab === 'round' && !ui.holeInfo && db.settings.autoNext && autoNext(r)) return;
-  if (moved && r && ui.tab === 'round' && !ui.holeInfo && !ui.roundEdit && db.settings.autoGreen && autoGreen(r)) return;
+  // まとめて入力中は、自動でホールやグリーンモードに切り替えない（入力の途中で画面が変わらないように）
+  const busy = ui.clubBatch === ui.hole;
+  if (moved && r && ui.tab === 'round' && !ui.holeInfo && !busy && db.settings.autoNext && autoNext(r)) return;
+  if (moved && r && ui.tab === 'round' && !ui.holeInfo && !ui.roundEdit && !busy && db.settings.autoGreen && autoGreen(r)) return;
   if (r && ui.tab === 'round'){
     const g = holeGeo(r, r.holes[ui.hole]), f = freshFix();
     const hl = $('#hzlist');
@@ -2406,10 +2428,21 @@ document.addEventListener('click', e => {
       const l = placeDrills(ui.pplace); if (!l.some(x => x.id === ui.pdrill)) ui.pdrill = l[0].id;
       ui.pdist = null; ui.phow = false; ui.pmore = false; ui.pdone = null; save(); render(); scrollTo(0, 0); return;
     }
-    case 'pdrill': ui.pdrill = v; ui.pdist = null; ui.phow = false; ui.pmore = false; render(); return;
+    case 'pdrill': ui.pdrill = v; ui.pdist = null; ui.phow = false; ui.pmore = false; ui.pbat = {}; render(); return;
+    case 'pmode': db.settings.pmode = v; ui.pbat = {}; save(); render(); return;
+    case 'pbat': ui.pbat[v] = Math.max(0, (ui.pbat[v] || 0) + (+t.dataset.d)); render(); return;
+    case 'pbatok': {
+      const c = db.practice.cur; if (!c) return;
+      const dr = drillOf(ui.pdrill), dist = dr.dists.includes(ui.pdist) ? ui.pdist : dr.dists[0];
+      const add = dr.out.flatMap(o => Array(ui.pbat[o[0]] || 0).fill(o[0])); if (!add.length) return;
+      let i = c.sets.findIndex(x => x.d === dr.id && x.dist === dist);
+      if (i < 0){ c.sets.push({ d: dr.id, dist, res: [] }); i = c.sets.length - 1; }
+      c.sets[i].res.push(...add); c.sets[i].bat = true;   // bat：まとめて入れた球がある（順番が分からないので連続数は出さない）
+      (c.log ??= []).push({ i, n: add.length }); ui.pbat = {}; save(); render(); return;
+    }
     case 'pmore': ui.pmore = !ui.pmore; render(); return;
     case 'phow': ui.phow = !ui.phow; render(); return;
-    case 'pdist': ui.pdist = v; render(); return;
+    case 'pdist': ui.pdist = v; ui.pbat = {}; render(); return;
     case 'pres': {
       const c = db.practice.cur; if (!c) return;
       const dr = drillOf(ui.pdrill), dist = dr.dists.includes(ui.pdist) ? ui.pdist : dr.dists[0];
@@ -2418,7 +2451,14 @@ document.addEventListener('click', e => {
       c.sets[i].res.push(v); (c.log ??= []).push(i);   // log：取り消し用に、記録した順の練習の番号
       save(); render(); return;
     }
-    case 'pundo': { const c = db.practice.cur, i = c?.log?.pop(); if (i == null) return; c.sets[i].res.pop(); save(); render(); return; }
+    case 'pundo': {
+      const c = db.practice.cur, e = c?.log?.pop(); if (e == null) return;
+      if (typeof e === 'object'){
+        c.sets[e.i].res.splice(-e.n);
+        if (!c.log.some(x => typeof x === 'object' && x.i === e.i)) delete c.sets[e.i].bat;   // まとめた分が無くなれば連続数をまた出す
+      } else c.sets[e].res.pop();
+      save(); render(); return;
+    }
     case 'pend': {
       const c = db.practice.cur; if (!c) return;
       if (!c.sets.some(x => x.res.length)){
@@ -2457,7 +2497,7 @@ document.addEventListener('click', e => {
       $('#ninesel').innerHTML = nineSelector(); return;
     }
     case 'start': startRound(); return;
-    case 'go': if (r && v !== '' && +v >= 0 && +v < r.holes.length){ ui.hole = +v; ui.autoMsg = null; ui.shotSel = null; render(); scrollTo({ top: 0, behavior: 'smooth' }); } return;
+    case 'go': if (r && v !== '' && +v >= 0 && +v < r.holes.length){ ui.hole = +v; ui.autoMsg = null; ui.shotSel = null; ui.clubBatch = null; render(); scrollTo({ top: 0, behavior: 'smooth' }); } return;
     // 地図・GPS
     case 'mapedit': { const c = t.dataset.club || r?.club; if (c) openMap('edit', c, t.dataset.nine, +v || 1); return; }
     case 'mapplay': if (r) openMap('play', r.club, h.nine, h.hn); return;
@@ -2643,12 +2683,13 @@ document.addEventListener('click', e => {
       break;
     }
     case 'club': {
-      const f = db.settings.gps ? freshFix() : null;
+      const f = db.settings.gps && ui.clubBatch !== ui.hole ? freshFix() : null;   // まとめて入力中は位置を取らない
       h.clubs.push(v); h.miss.push(null); ui.shotSel = null;
       h.pos.push(f ? { lat: +f.lat.toFixed(6), lng: +f.lng.toFixed(6), acc: Math.round(f.acc) } : null);
       bumpStrokes(h, 1);
       break;
     }
+    case 'cbatch': ui.clubBatch = ui.clubBatch === ui.hole ? null : ui.hole; render(); return;
     case 'shotdel': {
       const k = selShot(h); if (k < 0 || !confirm(`${shotName(h, k)}を削除します。よろしいですか？`)) return;
       delShot(h, k); ui.shotSel = null; break;
