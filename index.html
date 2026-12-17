@@ -125,6 +125,41 @@ table.ct th:nth-child(2){width:36%}
 .shot.sel{outline:2px solid var(--accent);outline-offset:1px;border-radius:6px}
 button.shot{background:none;border:0;padding:2px 3px;color:inherit;font:inherit;font-weight:700;font-size:14px}
 .shot .miss,.cl .miss{font-style:normal;font-size:10px;font-weight:700;color:var(--critical);margin-left:3px}
+.pr-adv{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;text-align:left;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:6px 0}
+.pr-adv .sub{flex-basis:100%;font-size:12px}
+.pr-drill{border-bottom:1px solid var(--border)}
+.pr-drill:last-child{border-bottom:0}
+.pr-dh{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;padding:10px 2px;text-align:left}
+.pr-how{padding:0 2px 10px;font-size:13px}
+.pr-how ol{margin:0 0 6px;padding-left:20px}
+.pr-how li{margin:2px 0}
+.pr-how .sub{margin-top:3px}
+.pr-drills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.pr-now{margin:14px 0 10px;text-align:center}
+.pr-now .big2{font-size:34px}
+.pr-now .big2 small{font-size:16px}
+.pr-strip{display:flex;flex-wrap:wrap;justify-content:center;gap:3px;margin-top:8px;min-height:22px}
+.pr-strip span{width:20px;height:20px;border-radius:10px;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.pr-strip .g{background:var(--accent);color:var(--accent-ink)}
+.pr-strip .b{background:var(--surface-2);color:var(--text-2);border:1px solid var(--border)}
+.pr-out .chip{font-size:17px}
+.pr-out .chip.good{border:2px solid var(--accent);color:var(--accent)}
+.pr-st{padding:10px 0;border-bottom:1px solid var(--border)}
+.pr-st:first-child{padding-top:0}
+.pr-sh{display:flex;align-items:baseline;gap:6px}
+.pr-sv{display:flex;gap:12px;font-size:13px;margin:2px 0 6px;flex-wrap:wrap}
+.pr-sv .up{color:var(--accent);font-weight:700}
+.pr-sv .dn2{color:var(--critical);font-weight:700}
+.pr-spark{display:flex;align-items:stretch;gap:4px;height:60px}
+.pr-spark .col{flex:1;max-width:36px;display:flex;flex-direction:column;align-items:center}
+.pr-spark .bw{flex:1;width:100%;display:flex;align-items:flex-end}
+.pr-spark .bar{width:100%;background:var(--series);border-radius:4px 4px 0 0}
+.pr-spark span{font-size:10px;color:var(--muted);line-height:14px}
+.pr-names{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-memo{font-size:13px;margin-top:8px;white-space:pre-wrap}
+.pr-done{border:2px solid var(--accent)}
+table.pr-t td.nm{white-space:nowrap}
+#p-memo{width:100%}
 .missrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 10px}
 .gm-open{width:100%;margin-top:12px}
 .green-mode{border:2px solid var(--accent)}
@@ -315,6 +350,7 @@ table.sc [data-act]{cursor:pointer}
   <button data-act="tab" data-tab="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21V3l10 4-10 4"/><path d="M4 21h10"/></svg>ラウンド</button>
   <button data-act="tab" data-tab="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>履歴</button>
   <button data-act="tab" data-tab="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4"/><path d="M4 20h16"/><path d="M7 15l4-4 3 3 5-6"/></svg>分析</button>
+  <button data-act="tab" data-tab="practice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>練習</button>
   <button data-act="tab" data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="9" width="10" height="12" rx="2"/><path d="M9 9V3M12 9V2M15 9V4"/><path d="M10 13h4"/></svg>設定</button>
 </div></nav>
 
@@ -332,7 +368,7 @@ const TEE_PRESETS = ['チャンピオン', 'バック', 'レギュラー', 'フ�
 const GREEN_PAIRS = ['A/B', '左/右', 'ベント/高麗'];
 
 let db = load();
-const ui = { tab: 'round', hole: 0, detail: null, range: 10, newHoles: 18, newFront: 'out', newBack: 'in', clubOpen: null, autoDone: new Set(), autoMsg: null,
+const ui = { pplace: 'green', pdrill: 'ladder', pdist: null, phow: false, pmore: false, pmenu: null, phist: null, pdone: null, tab: 'round', hole: 0, detail: null, range: 10, newHoles: 18, newFront: 'out', newBack: 'in', clubOpen: null, autoDone: new Set(), autoMsg: null,
              shotSel: null,            // ミスを付けるショット（null なら最後のショット）
              greenHole: null,          // グリーンモードを表示しているホール
              greenOff: new Set() };    // グリーンモードを自分で閉じたホール（自動で開き直さない）
@@ -383,6 +419,8 @@ function normalize(d){
   d.settings.autoGreen ??= true;    // グリーンに着いたら自動でグリーンモードにする
   d.settings.northUp ??= false;     // 地図を北が上で表示する（false ならホールの向きに合わせて回転）
   d.clubs ??= {};
+  d.practice ??= { cur: null, list: [] };   // パット練習（cur：練習中、list：保存した練習。新しい順）
+  d.practice.list ??= [];
   // 旧形式（コース名＋1〜18番の Par・グリーン位置）を OUT/IN の2コースとして引き継ぐ
   for (const name of new Set([...Object.keys(d.courses || {}), ...Object.keys(d.greens || {})])){
     if (d.clubs[name]) continue;
@@ -472,6 +510,7 @@ function render(){
   if (ui.tab === 'round') m.innerHTML = active() ? viewHole() : viewNew();
   else if (ui.tab === 'history') m.innerHTML = viewHistory();
   else if (ui.tab === 'settings') m.innerHTML = viewSettings();
+  else if (ui.tab === 'practice') m.innerHTML = viewPractice();
   else { m.innerHTML = viewStats(); drawTrend(); }
   const sh = $('#sheet');
   sh.innerHTML = ui.roundEdit ? viewRoundEdit() : ui.detail ? viewDetail() : ui.holeInfo ? viewHoleInfo() : '';
@@ -1035,6 +1074,171 @@ function holeHistory(club, nine, hn){
     <h3 style="margin-top:12px">最近のプレー</h3>
     <div class="cl-list">${list.slice(0, 5).map(({ r, h }) => `<div class="cl"><span class="no" style="width:auto">${fmtMD(r.date)}</span>
       <span><b>${h.strokes}</b>（${h.putts ?? '–'}パット）${h.clubs.length ? ' ' + h.clubs.map(esc).join(' › ') : ''}</span></div>`).join('')}</div>`;
+}
+
+/* ---------- 練習（パット練習のメニュー・記録・成績） ---------- */
+// out：記録するときのボタン [コード, 名前, 成功なら1, 帯に出す印]
+const OUT_LEN = [['short', 'ショート', 0, '手'], ['ok', 'ぴったり', 1, '○'], ['over', 'オーバー', 0, '奥']];
+const OUT_ZONE = [['short', 'ショート', 0, '手'], ['ok', 'ゾーン内', 1, '○'], ['over', '行きすぎ', 0, '奥']];
+const OUT_IN = [['ok', '入った', 1, '○'], ['ng', '外れた', 0, '×']];
+const DRILLS = [
+  { id: 'ladder', name: 'ラダー', aim: '距離感', place: 'green', dists: ['5m', '10m', '15m'], out: OUT_LEN,
+    how: ['5m・10m・15mの位置に、ティーやボールで目印を置く', '近い順に1球ずつ打つ（同じ距離を続けて打たない）', '目印の前後50cm以内に止まったら「ぴったり」'],
+    tip: '打った直後、結果を見る前に「ショート・ぴったり・オーバー」を予想してから見ると、距離感が早く身につきます。', goal: 'ぴったり 50%以上' },
+  { id: 'zone', name: 'ゾーン', aim: '打ち切る強さ', place: 'green', dists: ['3m', '5m', '8m'], out: OUT_ZONE,
+    how: ['カップの奥50cmまでを「ゾーン」と決める', '3〜8mの距離から打つ', 'カップインかゾーンに止まれば成功。届かなければ「ショート」'],
+    tip: 'ショートは絶対に入りません。届かせる強さを体に覚えさせる練習です。', goal: 'ゾーン内 60%以上・ショート 20%以下' },
+  { id: 'gate', name: 'ゲート', aim: '短いパットの方向', place: 'both', dists: ['1m', '1.5m', '2m'], out: [['ok', '通った', 1, '○'], ['ng', '当たった', 0, '×']],
+    how: ['ボールの前10〜20cmに、ボールがやっと通る幅でティーを2本立てる', 'ゲートの先のカップ（目印）を狙って打つ', 'ティーに当たらず通れば成功'],
+    tip: '右のティーに当たるならフェースが開いている、左ならかぶっています。', goal: '通過 80%以上' },
+  { id: 'circle', name: 'サークル', aim: '短いパットの自信', place: 'green', dists: ['1m', '1.5m', '2m'], out: OUT_IN,
+    how: ['カップを囲むように、同じ距離に4〜6球置く', '1球ずつ順番に打つ', '外れたら最初からやり直し。全部続けて入るまで'],
+    tip: '「1mは必ず入る」と思えるようになると、長いパットも気楽に打てます。', goal: '連続10球' },
+  { id: 'read', name: 'ライン読み', aim: '傾斜の読み', place: 'green', dists: ['2〜4m', '5m〜'], out: [['ok', '読みどおり', 1, '○'], ['ng', '読み違い', 0, '×']],
+    how: ['打つ前に、どこから・どれくらい曲がるかを予想する', '予想したラインに打つ', '予想どおりに曲がれば「読みどおり」（入らなくてもOK）'],
+    tip: '外れたら、止まった場所から逆向きに打つと、傾斜がよく分かります。', goal: '読みどおり 60%以上' },
+  { id: 'mat', name: 'パターマット', aim: 'まっすぐ打つ', place: 'home', dists: ['1m', '1.5m', '2m'], out: OUT_IN,
+    how: ['パターマットで、まっすぐの短いパットを打つ', '毎日20球を目安に続ける'],
+    tip: '肩で振り子のように振ります。手首を使わないのが基本です。', goal: '1.5mで80%以上' },
+  { id: 'coin', name: '硬貨当て', aim: '狙いの正確さ', place: 'home', dists: ['1m', '2m', '3m'], out: [['ok', '当たった', 1, '○'], ['ng', '外れた', 0, '×']],
+    how: ['床に硬貨を置いて、ボールを当てる', 'カップより小さい目標を狙って集中する'],
+    tip: '小さい目標に慣れると、本番のカップが大きく見えます。', goal: '2mで50%以上' },
+];
+const drillOf = id => DRILLS.find(x => x.id === id) || DRILLS[0];
+const PLACE = { green: '練習グリーン', home: '家' };
+const placeDrills = pl => DRILLS.filter(x => x.place === pl || x.place === 'both');
+const goodOf = (dr, c) => dr.out.find(o => o[0] === c)?.[2] === 1;
+const rateTxt = (g, n) => n ? `${Math.round(g / n * 100)}%` : '–';
+function setGood(s){ const dr = drillOf(s.d); return s.res.filter(c => goodOf(dr, c)).length; }
+// 最後に続けて成功した数
+function streak(s){ const dr = drillOf(s.d); let n = 0; for (let i = s.res.length - 1; i >= 0 && goodOf(dr, s.res[i]); i--) n++; return n; }
+function bestStreak(s){ const dr = drillOf(s.d); let b = 0, n = 0; for (const c of s.res){ n = goodOf(dr, c) ? n + 1 : 0; b = Math.max(b, n); } return b; }
+
+// ラウンドの記録（グリーンモードのパット）から、苦手に合った練習を選ぶ
+function practiceAdvice(){
+  const hs = finished().flatMap(r => r.holes).filter(h => h.putts != null && h.putts > 0 && h.pd != null);
+  if (hs.length < 5) return { n: hs.length, items: [
+    { d: 'ladder', why: 'まずは距離感から。3パットを減らす一番の近道です。' },
+    { d: 'circle', why: '1mを確実に入れる自信をつけます。' }] };
+  const items = [];
+  const long = hs.filter(h => h.pd >= 3), three = long.filter(h => h.putts >= 3).length;
+  if (long.length >= 3 && three / long.length >= 0.2) items.push({ d: 'ladder', why: `6m以上からの3パットが ${Math.round(three / long.length * 100)}%（${long.length}回中${three}回）。距離感を合わせましょう。` });
+  const pms = hs.filter(h => h.pm && h.pm !== 'in'), pc = k => pms.filter(h => h.pm === k).length;
+  if (pms.length >= 3 && pc('short') / pms.length >= 0.5) items.push({ d: 'zone', why: `外したパットの ${Math.round(pc('short') / pms.length * 100)}% がショート。カップを越える強さで打つ練習です。` });
+  const mid = hs.filter(h => h.pd === 1), one = mid.filter(h => h.putts === 1).length;
+  if (mid.length >= 3 && one / mid.length < 0.5) items.push({ d: 'gate', why: `1〜3mの1パットが ${Math.round(one / mid.length * 100)}%（${mid.length}回中${one}回）。方向を安定させましょう。` });
+  const near = hs.filter(h => h.pd === 0), nearMiss = near.filter(h => h.putts >= 2).length;
+  if (near.length >= 3 && nearMiss / near.length >= 0.2) items.push({ d: 'circle', why: `1m以内を外したのが ${near.length}回中${nearMiss}回。短いパットの自信をつけましょう。` });
+  if (pms.length >= 3 && (pc('left') + pc('right')) / pms.length >= 0.5) items.push({ d: 'read', why: `外したパットの ${Math.round((pc('left') + pc('right')) / pms.length * 100)}% が左右。ラインの読みを鍛えましょう。` });
+  if (!items.length) items.push({ d: 'ladder', why: '大きな弱点は見当たりません。距離感を保つ練習を続けましょう。' });
+  return { n: hs.length, items: items.slice(0, 3) };
+}
+
+function viewPractice(){
+  const P = db.practice;
+  if (P.cur) return viewPracticeNow(P.cur);
+  const adv = practiceAdvice(), pl = ui.pplace;
+  const done = ui.pdone && P.list.find(x => x.id === ui.pdone);
+  return `<h2 class="sec">パット練習</h2>
+  ${done ? `<section class="card pr-done"><h3>✓ 練習を保存しました（${fmtDate(done.date)}）</h3>${setRows(done.sets)}</section>` : ''}
+  <section class="card">
+    <div class="lbl" style="margin-top:0">練習する場所</div>
+    <div class="seg wide">${Object.entries(PLACE).map(([k, t]) => `<button class="chip ${pl === k ? 'on' : ''}" data-act="pplace" data-v="${k}">${t}</button>`).join('')}</div>
+    <button class="primary" data-act="pstart">練習を始める</button>
+  </section>
+  <section class="card"><h3>あなたへのおすすめ</h3>
+    ${adv.items.map(x => { const dr = drillOf(x.d); return `<button class="pr-adv" data-act="pmenu" data-v="${dr.id}"><b>${dr.name}</b><span class="tag">${dr.aim}</span><span class="sub">${esc(x.why)}</span></button>`; }).join('')}
+    <p class="hint">${adv.n >= 5 ? `ラウンドで記録したパット（${adv.n}ホール）から選んでいます。` : 'ラウンドでグリーンモードを使ってパットを記録すると、苦手に合わせて選びます。'}</p>
+  </section>
+  <section class="card"><h3>練習メニュー <span class="sub">タップでやり方</span></h3>${DRILLS.map(dr => drillCard(dr, ui.pmenu === dr.id)).join('')}</section>
+  <section class="card"><h3>練習の成績</h3>${practiceStats()}</section>
+  <section class="card"><h3>練習の履歴 <span class="sub">${P.list.length}回</span></h3>${practiceHistory()}</section>`;
+}
+function drillCard(dr, open){
+  return `<div class="pr-drill ${open ? 'open' : ''}">
+    <button class="pr-dh" data-act="pmenu" data-v="${dr.id}"><b>${dr.name}</b><span class="tag">${dr.aim}</span><span class="sub">${dr.place === 'both' ? '練習グリーン・家' : PLACE[dr.place]}</span><span class="sub" style="margin-left:auto">${open ? '▲' : '▼'}</span></button>
+    ${open ? drillHow(dr) : ''}</div>`;
+}
+function drillHow(dr){
+  return `<div class="pr-how"><ol>${dr.how.map(x => `<li>${x}</li>`).join('')}</ol>
+    <div class="sub">💡 ${dr.tip}</div><div class="sub">🎯 目標：${dr.goal}</div></div>`;
+}
+
+// 練習中の画面
+function viewPracticeNow(cur){
+  const dr = drillOf(ui.pdrill), dist = dr.dists.includes(ui.pdist) ? ui.pdist : dr.dists[0];
+  const s = cur.sets.find(x => x.d === dr.id && x.dist === dist), n = s?.res.length || 0, g = s ? setGood(s) : 0;
+  const total = cur.sets.reduce((a, x) => a + x.res.length, 0);
+  const list = placeDrills(cur.place);
+  const others = DRILLS.filter(x => !list.includes(x));
+  const breakdown = s && dr.out.length > 2 ? dr.out.map(o => `${o[1]} ${s.res.filter(c => c === o[0]).length}`).join('・') : '';
+  return `<div class="round-head"><div><div class="course">パット練習</div><div class="sub">${fmtDate(cur.date)} ・ ${PLACE[cur.place]} ・ ${total}球</div></div>
+    <button class="secondary" data-act="pend">終了</button></div>
+  <section class="card">
+    <div class="pr-drills">${list.map(x => `<button class="chip sm ${x.id === dr.id ? 'on' : ''}" data-act="pdrill" data-v="${x.id}">${x.name}</button>`).join('')}
+      ${others.length ? `<button class="chip sm ${others.includes(dr) ? 'on' : ''}" data-act="pmore">${others.includes(dr) ? dr.name : 'ほか'} ▾</button>` : ''}</div>
+    ${ui.pmore ? `<div class="pr-drills">${others.map(x => `<button class="chip xs ${x.id === dr.id ? 'on' : ''}" data-act="pdrill" data-v="${x.id}">${x.name}</button>`).join('')}</div>` : ''}
+    <button class="pr-dh" data-act="phow"><b>${dr.name}</b><span class="tag">${dr.aim}</span><span class="sub" style="margin-left:auto">やり方 ${ui.phow ? '▲' : '▼'}</span></button>
+    ${ui.phow ? drillHow(dr) : ''}
+    <div class="lbl">距離</div>
+    <div class="seg wide">${dr.dists.map(x => `<button class="chip ${x === dist ? 'on' : ''}" data-act="pdist" data-v="${esc(x)}">${x}</button>`).join('')}</div>
+    <div class="pr-now">
+      <div><span class="big2">${n ? Math.round(g / n * 100) : '–'}<small>%</small></span><span class="sub"> ${n}球中 ${dr.out.find(o => o[2])[1]} ${g}</span></div>
+      ${s ? `<div class="sub">連続 <b>${streak(s)}</b>（最高 ${bestStreak(s)}）${breakdown ? ` ・ ${breakdown}` : ''}</div>` : '<div class="sub">1球打つごとに、下のボタンを押してください。</div>'}
+      <div class="pr-strip">${s ? s.res.slice(-20).map(c => { const o = dr.out.find(x => x[0] === c); return `<span class="${o[2] ? 'g' : 'b'}">${o[3]}</span>`; }).join('') : ''}</div>
+    </div>
+    <div class="seg wide big pr-out">${dr.out.map(o => `<button class="chip ${o[2] ? 'good' : ''}" data-act="pres" data-v="${o[0]}">${o[1]}</button>`).join('')}</div>
+    <div class="row-btns"><button class="link" data-act="pundo" ${cur.log?.length ? '' : 'disabled'}>⌫ 1球取り消す</button><span class="sub" style="margin-left:auto">🎯 目標：${dr.goal}</span></div>
+  </section>
+  ${cur.sets.some(x => x.res.length) ? `<section class="card"><h3>今日の練習</h3>${setRows(cur.sets)}</section>` : ''}
+  <section class="card"><h3>メモ</h3>
+    <textarea id="p-memo" rows="3" maxlength="500" placeholder="例：10mはショートが多い。振り幅を大きく。">${esc(cur.memo || '')}</textarea></section>
+  <div class="actions"><button class="primary" style="width:auto;margin:0;padding:10px 22px" data-act="pend">練習を終了して保存</button>
+    <button class="danger-link" data-act="pdiscard">破棄</button></div>`;
+}
+function setRows(sets){
+  return `<table class="ct pr-t"><tr><th>練習</th><th>球数</th><th>成功</th><th>連続<br>最高</th></tr>
+    ${sets.filter(x => x.res.length).map(x => { const dr = drillOf(x.d), g = setGood(x);
+      return `<tr><td class="nm">${dr.name} <span class="sub">${esc(x.dist)}</span></td><td>${x.res.length}</td><td><b>${rateTxt(g, x.res.length)}</b><div class="dn">${g}球</div></td><td>${bestStreak(x)}</td></tr>`; }).join('')}</table>`;
+}
+
+// 練習の成績：練習・距離ごとの成功率と、最近の推移
+function practiceStats(){
+  const L = db.practice.list;
+  if (!L.length) return '<p class="empty">練習を記録すると、ここに成績が出ます。</p>';
+  const groups = {};
+  // 古い順に並べて、練習・距離ごとに回ごとの成功率を集める
+  for (const ss of L.slice().reverse()) for (const x of ss.sets){
+    if (!x.res.length) continue;
+    const k = x.d + '|' + x.dist, o = groups[k] ??= { d: x.d, dist: x.dist, n: 0, g: 0, hist: [] };
+    const g = setGood(x); o.n += x.res.length; o.g += g; o.hist.push({ date: ss.date, n: x.res.length, g });
+  }
+  const ks = Object.keys(groups).sort((a, b) => {
+    const A = groups[a], B = groups[b], ia = DRILLS.findIndex(x => x.id === A.d), ib = DRILLS.findIndex(x => x.id === B.d);
+    return ia - ib || drillOf(A.d).dists.indexOf(A.dist) - drillOf(B.d).dists.indexOf(B.dist);
+  });
+  return ks.map(k => {
+    const o = groups[k], dr = drillOf(o.d), h = o.hist.slice(-8), last = h[h.length - 1];
+    const first = o.hist[0], up = o.hist.length >= 2 ? Math.round(last.g / last.n * 100) - Math.round(first.g / first.n * 100) : null;
+    return `<div class="pr-st">
+      <div class="pr-sh"><b>${dr.name}</b> <span class="sub">${esc(o.dist)}</span><span class="sub" style="margin-left:auto">${o.hist.length}回・${o.n}球</span></div>
+      <div class="pr-sv"><span>通算 <b>${rateTxt(o.g, o.n)}</b></span><span>前回 <b>${rateTxt(last.g, last.n)}</b></span>${up != null ? `<span class="${up >= 0 ? 'up' : 'dn2'}">初回から ${up >= 0 ? '+' : ''}${up}pt</span>` : ''}</div>
+      <div class="pr-spark" role="img" aria-label="最近${h.length}回の成功率">${h.map(x => { const p = Math.round(x.g / x.n * 100);
+        return `<div class="col" title="${fmtDate(x.date)} ${p}%（${x.n}球）"><div class="bw"><div class="bar" style="height:${Math.max(p, 2)}%"></div></div><span>${p}</span></div>`; }).join('')}</div>
+    </div>`;
+  }).join('') + '<p class="hint">棒は最近の練習（最大8回）の成功率です。左が古く、右が新しい練習です。</p>';
+}
+function practiceHistory(){
+  const L = db.practice.list;
+  if (!L.length) return '<p class="empty">まだ練習の記録はありません。</p>';
+  return L.map(ss => {
+    const n = ss.sets.reduce((a, x) => a + x.res.length, 0), open = ui.phist === ss.id;
+    const names = [...new Set(ss.sets.map(x => drillOf(x.d).name))].join('・');
+    return `<div class="pr-drill ${open ? 'open' : ''}">
+      <button class="pr-dh" data-act="phist" data-v="${ss.id}"><b>${fmtDate(ss.date)}</b><span class="sub">${PLACE[ss.place]} ・ ${n}球</span><span class="sub pr-names">${names}</span><span class="sub">${open ? '▲' : '▼'}</span></button>
+      ${open ? `<div class="pr-how">${setRows(ss.sets)}${ss.memo ? `<div class="pr-memo">📝 ${esc(ss.memo)}</div>` : ''}
+        <div class="row-btns"><button class="danger-link" data-act="pdel" data-v="${ss.id}">この練習を削除</button></div></div>` : ''}</div>`;
+  }).join('');
 }
 
 function viewStats(){
@@ -2170,7 +2374,45 @@ document.addEventListener('click', e => {
   const a = t.dataset.act, v = t.dataset.v;
   const r = active(), h = r ? r.holes[ui.hole] : null;
   switch (a){
-    case 'tab': ui.tab = t.dataset.tab; ui.detail = null; ui.holeInfo = null; ui.roundEdit = null; render(); scrollTo(0, 0); return;
+    case 'tab': ui.tab = t.dataset.tab; ui.detail = null; ui.holeInfo = null; ui.roundEdit = null; ui.pdone = null; render(); scrollTo(0, 0); return;
+    // パット練習
+    case 'pplace': ui.pplace = v; render(); return;
+    case 'pstart': {
+      db.practice.cur = { id: uid(), date: today(), place: ui.pplace, sets: [], log: [], memo: '' };
+      const l = placeDrills(ui.pplace); if (!l.some(x => x.id === ui.pdrill)) ui.pdrill = l[0].id;
+      ui.pdist = null; ui.phow = false; ui.pmore = false; ui.pdone = null; save(); render(); scrollTo(0, 0); return;
+    }
+    case 'pdrill': ui.pdrill = v; ui.pdist = null; ui.phow = false; ui.pmore = false; render(); return;
+    case 'pmore': ui.pmore = !ui.pmore; render(); return;
+    case 'phow': ui.phow = !ui.phow; render(); return;
+    case 'pdist': ui.pdist = v; render(); return;
+    case 'pres': {
+      const c = db.practice.cur; if (!c) return;
+      const dr = drillOf(ui.pdrill), dist = dr.dists.includes(ui.pdist) ? ui.pdist : dr.dists[0];
+      let i = c.sets.findIndex(x => x.d === dr.id && x.dist === dist);
+      if (i < 0){ c.sets.push({ d: dr.id, dist, res: [] }); i = c.sets.length - 1; }
+      c.sets[i].res.push(v); (c.log ??= []).push(i);   // log：取り消し用に、記録した順の練習の番号
+      save(); render(); return;
+    }
+    case 'pundo': { const c = db.practice.cur, i = c?.log?.pop(); if (i == null) return; c.sets[i].res.pop(); save(); render(); return; }
+    case 'pend': {
+      const c = db.practice.cur; if (!c) return;
+      if (!c.sets.some(x => x.res.length)){
+        if (!confirm('まだ1球も記録していません。練習を終了しますか？')) return;
+        db.practice.cur = null; save(); render(); return;
+      }
+      c.sets = c.sets.filter(x => x.res.length); delete c.log;
+      db.practice.list.unshift(c); db.practice.cur = null; ui.pdone = c.id; save(); render(); scrollTo(0, 0); return;
+    }
+    case 'pdiscard': if (confirm('この練習の記録を破棄します。よろしいですか？')){ db.practice.cur = null; save(); render(); } return;
+    case 'pmenu':
+      ui.pmenu = ui.pmenu === v ? null : v; render();
+      if (ui.pmenu) document.querySelector('.pr-drill.open')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      return;
+    case 'phist': ui.phist = ui.phist === v ? null : v; render(); return;
+    case 'pdel':
+      if (confirm('この練習の記録を削除します。元に戻せません。よろしいですか？')){ db.practice.list = db.practice.list.filter(x => x.id !== v); if (ui.pdone === v) ui.pdone = null; save(); render(); }
+      return;
     // ホール情報（攻略メモ・狙いどころ・成績）
     case 'hiopen': {
       const c = t.dataset.club; if (!db.clubs[c]) return;
@@ -2388,6 +2630,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'f-course') $('#ninesel').innerHTML = nineSelector();
   if (e.target.id === 're-club' && ui.roundEdit){ ui.roundEdit.club = e.target.value; $('#resel').innerHTML = reSelector(); }
   if (e.target.id === 're-date' && ui.roundEdit) ui.roundEdit.date = e.target.value;
+  if (e.target.id === 'p-memo' && db.practice.cur){ db.practice.cur.memo = e.target.value; save(); }
   // 攻略メモは打つたびに保存（画面は描き直さない）
   if (e.target.id === 'memo' && ui.holeInfo){
     const g = nineOf(ui.holeInfo.club, ui.holeInfo.nine)?.holes[ui.holeInfo.hn - 1];
