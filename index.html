@@ -208,6 +208,12 @@ table.ct .dn{font-size:10px;color:var(--muted)}
 .rv-shot{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .rv-shot .n{flex:none;width:20px;height:20px;border-radius:10px;background:#0b0b0b;color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center}
 .rv-shot .rv-d{margin-left:auto}
+button.rv-shot{width:100%;background:none;border:1px solid transparent;border-radius:8px;padding:3px 4px;text-align:left;font:inherit;color:inherit}
+button.rv-shot.sel{border-color:#f5c542;background:var(--surface-2)}
+.rv-edit{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:2px 6px 6px 30px}
+.shotedit{display:flex;gap:12px;margin-left:auto}
+.shotedit .link,.shotedit .danger-link,.rv-edit .link,.rv-edit .danger-link{font-size:12px;padding:4px 0}
+.pin .shot.sel{background:#f5c542;color:#0b0b0b;border-color:#0b0b0b}
 .pin .shot.ms{border-color:#ff6b6b}
 .pin .shot.pn{background:#c0392b}
 .vsel{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
@@ -628,6 +634,14 @@ function stepperMini(label, key, v){
 
 function startLabel(r){ return r.nineNames.join('→'); }
 // ミスを付けるショット（選んでいなければ最後のショット）
+// k番目（0から）のショットを消す。打数がショット＋パット＋罰打と合っていたときだけ打数も1減らす
+function delShot(h, k){
+  const sum = h.clubs.length + (h.putts ?? 0) + (h.ob || 0) + (h.pen || 0);
+  h.clubs.splice(k, 1); h.pos.splice(k, 1); h.miss.splice(k, 1);
+  h.penAt = h.penAt.map(p => p > k ? p - 1 : p);   // 罰打は「何打目のあと」なので、後ろのものは1つ前にずらす
+  if (h.strokes != null && h.strokes === sum){ h.strokes--; if (h.strokes < 1) h.strokes = null; }
+}
+const shotName = (h, k) => `${k + 1}打目（${esc(h.clubs[k])}）`;
 function selShot(h){ return ui.shotSel != null && ui.shotSel < h.clubs.length ? ui.shotSel : h.clubs.length - 1; }
 
 // グリーンモード：グリーンに乗ったら、パットの入力だけの画面にする
@@ -710,7 +724,8 @@ function viewHole(){
       : '<span class="sub">「設定」タブでクラブを登録してください</span>'}</div>
 
     ${h.clubs.length ? `<div class="missrow"><span class="sub">${selShot(h) + 1}打目（${esc(h.clubs[selShot(h)])}）</span>${Object.entries(MISS).map(([k, t]) =>
-      `<button class="chip xs ${h.miss[selShot(h)] === k ? 'on' : ''}" data-act="miss" data-v="${k}">${t}</button>`).join('')}</div>` : ''}
+      `<button class="chip xs ${h.miss[selShot(h)] === k ? 'on' : ''}" data-act="miss" data-v="${k}">${t}</button>`).join('')}
+      <span class="shotedit">${h.pos[selShot(h)] ? `<button class="link sm" data-act="shotpos">📍位置だけ消す</button>` : ''}<button class="danger-link sm" data-act="shotdel">この打を削除</button></span></div>` : ''}
 
     <div class="row"><span class="lbl">Par</span><div class="seg">
       ${[3,4,5].map(p => `<button class="chip ${h.par===p?'on':''}" data-act="par" data-v="${p}">${p}</button>`).join('')}
@@ -1662,7 +1677,7 @@ function revGo(pos){
   mapCtx.ri = Math.min(Math.max(pos, 0), r.order.length - 1);
   const h = r.holes[r.order[mapCtx.ri]];
   mapCtx.nine = nineOf(mapCtx.club, h.nine) ? h.nine : db.clubs[mapCtx.club].nines[0].id;
-  mapCtx.hn = h.hn; mapCtx.target = null;
+  mapCtx.hn = h.hn; mapCtx.target = null; mapCtx.sel = null;
 }
 function curName(){ const n = curNine(); return holeName(n.name, nineStart(n.name) + mapCtx.hn - 1); }
 // 次（前）のホールへ。9番の次は次のコースの1番
@@ -1684,6 +1699,10 @@ function landings(club, nine, hn){
 
 function onMapClick(e){
   const p = [+e.latlng.lat.toFixed(6), +e.latlng.lng.toFixed(6)];
+  if (mapCtx.mode === 'review' && mapCtx.sel != null){
+    const rh = ridHole();
+    if (rh && !rh.h.pos[mapCtx.sel]){ rh.h.pos[mapCtx.sel] = { lat: p[0], lng: p[1], acc: 0 }; save(); drawMap(false); return; }
+  }
   if (mapCtx.mode !== 'edit'){ mapCtx.target = p; drawMap(false); return; }
   const H = curGeo();
   if (mapCtx.quick){
@@ -1821,7 +1840,9 @@ function drawMap(fit){
       P.forEach((p, k) => { if (p && P[k + 1] && !h.penAt.includes(k + 1)) line(p, P[k + 1], 'shotline'); });
       const lk = P.length - 1;
       if (P[lk] && H.c && h.putts > 0) line(P[lk], H.c, 'to-g');
-      P.forEach((p, k) => { if (p) pin(p, `shot${h.miss[k] ? ' ms' : ''}${h.penAt.includes(k + 1) ? ' pn' : ''}`, `${k + 1} ${esc(h.clubs[k])}${h.miss[k] ? ' ' + MISS[h.miss[k]] : ''}`); });
+      // 選んだショットのピンはドラッグで位置を直せる
+      P.forEach((p, k) => { if (p) pin(p, `shot${h.miss[k] ? ' ms' : ''}${h.penAt.includes(k + 1) ? ' pn' : ''}${mapCtx.sel === k ? ' sel' : ''}`, `${k + 1} ${esc(h.clubs[k])}${h.miss[k] ? ' ' + MISS[h.miss[k]] : ''}`,
+        mapCtx.sel === k ? q => { h.pos[k] = { lat: q[0], lng: q[1], acc: 0 }; save(); drawMap(false); } : null); });
     }
     const T = mapCtx.target;
     if (T){ pin(T, 'tgt', '', p => { mapCtx.target = p; drawMap(false); }); if (H.c) line(T, H.c, 'to-g'); }
@@ -1976,9 +1997,11 @@ function revInfo(){
   const rows = h.clubs.map((c, k) => {
     const p = h.pos[k], rem = p && gc ? distY([p.lat, p.lng], gc) : null, pen = h.penAt.filter(x => x === k + 1).length;
     const res = k === 0 ? (h.par === 3 ? (h.gr ? 'グリーン' + P3_NAME[h.gr] : '') : FW[h.fw] || '') : '';
-    return `<div class="rv-shot"><span class="n">${k + 1}</span><b>${esc(c)}</b>
+    return `<button class="rv-shot ${mapCtx.sel === k ? 'sel' : ''}" data-act="rvsel" data-v="${k}"><span class="n">${k + 1}</span><b>${esc(c)}</b>
       ${h.miss[k] ? `<i class="miss">${MISS[h.miss[k]]}</i>` : ''}${pen ? `<i class="miss">罰打+${pen}</i>` : ''}${res ? `<span class="tag">${res}</span>` : ''}
-      <span class="sub rv-d">${rem != null ? `残り${fmtY(rem)}y` : p ? '' : '位置なし'}${ds[k] != null ? ` → <b>${fmtY(ds[k])}y</b>` : ''}</span></div>`;
+      <span class="sub rv-d">${rem != null ? `残り${fmtY(rem)}y` : p ? '' : '位置なし'}${ds[k] != null ? ` → <b>${fmtY(ds[k])}y</b>` : ''}</span></button>
+      ${mapCtx.sel === k ? `<div class="rv-edit"><span class="sub">${p ? '地図の黄色いピンをドラッグすると位置を直せます。' : '地図をタップすると、この打の位置を置けます。'}</span>
+        ${p ? '<button class="link sm" data-act="rvpos">📍位置だけ消す</button>' : ''}<button class="danger-link sm" data-act="rvdel">この打を削除</button></div>` : ''}`;
   }).join('');
   const putt = h.putts != null ? `<div class="rv-shot"><span class="n">⛳</span><b>${h.putts}パット</b>
       <span class="sub">${[h.pd != null ? `ファースト ${PD[h.pd]}` : '', h.pm ? PM.find(x => x[0] === h.pm)?.[1] : ''].filter(Boolean).join('・')}</span></div>` : '';
@@ -1989,6 +2012,7 @@ function revInfo(){
   ].filter(Boolean);
   const T = mapCtx.target;
   return `${rows || putt ? `<div class="rv-list">${rows}${putt}</div>` : ''}
+    ${h.clubs.length && mapCtx.sel == null ? '<div class="sub">おかしな記録は、ショットをタップすると直したり削除したりできます。</div>' : ''}
     ${notes.map(x => `<div class="sub">${x}</div>`).join('')}
     ${gc ? `<div class="sub" style="margin-top:4px">${T ? `タップした場所からグリーン中央まで <b>${fmtY(distY(T, gc))}y</b>` : '地図をタップすると、その場所からグリーン中央までの距離が出ます。'}</div>` : ''}
     <div class="row-btns">${T ? '<button class="link" data-act="maptgtclear">印を消す</button>' : ''}
@@ -2443,6 +2467,15 @@ document.addEventListener('click', e => {
       mapCtx.flash = ''; mapCtx.hzPending = null; drawBar(); drawMap(!mapCtx.quick); return;
     case 'rvhole': revGo(mapCtx.ri + +t.dataset.d); drawBar(); drawMap(true); return;
     case 'rvgo': revGo(+v); drawBar(); drawMap(true); return;
+    case 'rvsel': mapCtx.sel = mapCtx.sel === +v ? null : +v; mapCtx.target = null; drawMap(false); return;
+    case 'rvpos': { const rh = ridHole(), k = mapCtx.sel; if (!rh || k == null) return; rh.h.pos[k] = null; save(); drawMap(false); return; }
+    case 'rvdel': {
+      const rh = ridHole(), k = mapCtx.sel; if (!rh || k == null) return;
+      if (!confirm(`${shotName(rh.h, k)}を削除します。よろしいですか？`)) return;
+      delShot(rh.h, k); mapCtx.sel = null;
+      if (rh.r.done && rh.h.strokes == null) rh.h.strokes = rh.h.par;   // 終わったラウンドの打数は空にしない
+      save(); drawBar(); drawMap(false); return;
+    }
     case 'rvedit': { const { club, nine, hn, rid } = mapCtx; closeMap(); openMap('edit', club, nine, hn, 'c', { rid }); return; }
     case 'maptype': mapCtx.type = v; mapCtx.hzPending = null; mapCtx.flash = ''; drawBar(); drawMap(false); return;
     case 'hzkind': mapCtx.hzKind = v; drawMap(false); return;
@@ -2616,6 +2649,11 @@ document.addEventListener('click', e => {
       bumpStrokes(h, 1);
       break;
     }
+    case 'shotdel': {
+      const k = selShot(h); if (k < 0 || !confirm(`${shotName(h, k)}を削除します。よろしいですか？`)) return;
+      delShot(h, k); ui.shotSel = null; break;
+    }
+    case 'shotpos': { const k = selShot(h); if (k < 0 || !h.pos[k]) return; h.pos[k] = null; break; }
     case 'clubundo':
       if (!h.clubs.length) return;
       h.clubs.pop(); h.pos.pop(); h.miss.pop(); ui.shotSel = null;
