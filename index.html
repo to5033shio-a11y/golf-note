@@ -125,6 +125,45 @@ table.ct th:nth-child(2){width:36%}
 .shot.sel{outline:2px solid var(--accent);outline-offset:1px;border-radius:6px}
 button.shot{background:none;border:0;padding:2px 3px;color:inherit;font:inherit;font-weight:700;font-size:14px}
 .shot .miss,.cl .miss{font-style:normal;font-size:10px;font-weight:700;color:var(--critical);margin-left:3px}
+#rq{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--text)}
+.rjump{display:flex;gap:6px;overflow-x:auto;margin:10px 0 4px;padding-bottom:4px}
+.rjump .chip{flex:none}
+.rcat{border-bottom:1px solid var(--border);scroll-margin-top:8px}
+.rcat>summary{padding:13px 2px;font-weight:700;font-size:15px;cursor:pointer;list-style:none;display:flex;gap:6px;align-items:center}
+.rcat>summary::after,.ritem>summary::after{content:'▼';margin-left:auto;font-size:10px;color:var(--muted)}
+.rcat[open]>summary::after,.ritem[open]>summary::after{content:'▲'}
+.rcat summary::-webkit-details-marker{display:none}
+.rcat[open]{padding-bottom:10px}
+.ritem{margin:0 0 6px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)}
+.ritem>summary{padding:10px 12px;font-weight:600;font-size:14px;cursor:pointer;list-style:none;display:flex;gap:6px}
+.ra{padding:0 12px 10px;font-size:14px;line-height:1.65}
+.ra ul,.ra ol{padding-left:20px;margin:4px 0}
+.ra li{margin:3px 0}
+.ra p{margin:6px 0}
+table.rtab td{text-align:left;font-size:12px;vertical-align:top;line-height:1.45}
+table.rtab th{text-align:left;width:auto}
+table.rtab th:nth-child(2){width:1%}
+table.rtab td.nm{font-weight:600;width:40%}
+table.rtab td.pn{white-space:nowrap;width:1%;font-weight:700;color:var(--critical);padding-right:10px}
+.rules-link{display:block;margin:10px auto 0;font-size:13px}
+.rfig{display:block;width:100%;max-width:360px;margin:6px auto 8px}
+.f-bg{fill:#e7f0e3}
+.f-t{font-size:11px;fill:#0b0b0b;font-family:system-ui,sans-serif}
+.f-mid{text-anchor:middle}.f-end{text-anchor:end}
+.f-c1{fill:#8a5a00;font-weight:700}.f-c2{fill:#1f6f43;font-weight:700}.f-c3{fill:#2a78d6;font-weight:700}
+.f-line{stroke:#555;stroke-width:1.5;stroke-dasharray:5 4}
+.f-zone{fill:rgba(42,120,214,.15);stroke:#2a78d6;stroke-width:1.5}
+.f-zone2{fill:rgba(42,120,214,.2);stroke:#2a78d6;stroke-width:1.5}
+.f-hole{fill:#fff;stroke:#0b0b0b;stroke-width:2}
+.f-ball{fill:#fff;stroke:#0b0b0b;stroke-width:1.5}
+.f-pt2{fill:#1f6f43}.f-pt{fill:#c23535}
+.f-x{stroke:#8a5a00;stroke-width:2.5}
+.f-path{fill:#bdbab2}
+.f-arrow{stroke:#0b0b0b;stroke-width:1.5;fill:none}
+.f-np{fill:#1f6f43;stroke:#fff;stroke-width:1.5}.f-np2{fill:#2a78d6;stroke:#fff;stroke-width:1.5}
+.f-feet{fill:none;stroke:#1f6f43;stroke-width:1.5}.f-feet2{fill:none;stroke:#2a78d6;stroke-width:1.5}
+.f-water{fill:#a9d3ee;stroke:#c23535;stroke-width:2.5;stroke-dasharray:8 4}
+.f-shot{stroke:#8a5a00;stroke-width:1.5;stroke-dasharray:3 3}
 .pr-adv{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;text-align:left;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:6px 0}
 .pr-adv .sub{flex-basis:100%;font-size:12px}
 .pr-drill{border-bottom:1px solid var(--border)}
@@ -384,7 +423,7 @@ const TEE_PRESETS = ['チャンピオン', 'バック', 'レギュラー', 'フ�
 const GREEN_PAIRS = ['A/B', '左/右', 'ベント/高麗'];
 
 let db = load();
-const ui = { pbat: {}, clubBatch: null, pplace: 'green', pdrill: 'ladder', pdist: null, phow: false, pmore: false, pmenu: null, phist: null, pdone: null, tab: 'round', hole: 0, detail: null, range: 10, newHoles: 18, newFront: 'out', newBack: 'in', clubOpen: null, autoDone: new Set(), autoMsg: null,
+const ui = { rules: null, pbat: {}, clubBatch: null, pplace: 'green', pdrill: 'ladder', pdist: null, phow: false, pmore: false, pmenu: null, phist: null, pdone: null, tab: 'round', hole: 0, detail: null, range: 10, newHoles: 18, newFront: 'out', newBack: 'in', clubOpen: null, autoDone: new Set(), autoMsg: null,
              shotSel: null,            // ミスを付けるショット（null なら最後のショット）
              greenHole: null,          // グリーンモードを表示しているホール
              greenOff: new Set() };    // グリーンモードを自分で閉じたホール（自動で開き直さない）
@@ -529,7 +568,7 @@ function render(){
   else if (ui.tab === 'practice') m.innerHTML = viewPractice();
   else { m.innerHTML = viewStats(); drawTrend(); }
   const sh = $('#sheet');
-  sh.innerHTML = ui.roundEdit ? viewRoundEdit() : ui.detail ? viewDetail() : ui.holeInfo ? viewHoleInfo() : '';
+  sh.innerHTML = ui.rules ? viewRules() : ui.roundEdit ? viewRoundEdit() : ui.detail ? viewDetail() : ui.holeInfo ? viewHoleInfo() : '';
   sh.hidden = !sh.innerHTML;
   gpsSync(); gpsUpdate();
 }
@@ -767,6 +806,7 @@ function viewHole(){
       ${P3.map(([v,t]) => `<button class="chip sm ${h.gr===v?'on':''}" data-act="gr" data-v="${v}">${t}</button>`).join('')}</div>`}
 
     <div class="row2">${stepperMini('OB','ob',h.ob)}${stepperMini('ペナルティ','pen',h.pen)}${stepperMini('バンカー','sand',h.sand)}</div>
+    <button class="link sm rules-link" data-act="rules" data-v="pen">📖 ルールブック（罰打・救済のしかた）</button>
     <div class="gir">${gir == null ? '' : gir ? '<b>✓ パーオン</b>' : 'パーオンならず'}</div>
     ${shotCheck(h)}
 
@@ -995,6 +1035,11 @@ function viewSettings(){
     <p class="hint">ここに並べた順にラウンド中のボタンが並びます。長いクラブから順に並べておくと選びやすくなります。外したクラブも過去の記録には残ります。</p>
   </section>
   ${cloudSection()}
+  <h2 class="sec">ルール</h2>
+  <section class="card">
+    <p class="hint" style="margin-top:0">罰打の数、罰の後の処理（どこから打つか）、ニヤレストポイントの決め方、アンプレヤブルなどを、項目ごとにまとめています。ラウンド中は入力画面の下からも開けます。</p>
+    <button class="secondary" data-act="rules" style="margin-top:10px">📖 ルールブックを開く</button>
+  </section>
   <h2 class="sec">データ</h2>
   <section class="card">
     <h3>データのバックアップ</h3>
@@ -1102,6 +1147,209 @@ function holeHistory(club, nine, hn){
     <h3 style="margin-top:12px">最近のプレー</h3>
     <div class="cl-list">${list.slice(0, 5).map(({ r, h }) => `<div class="cl"><span class="no" style="width:auto">${fmtMD(r.date)}</span>
       <span><b>${h.strokes}</b>（${h.putts ?? '–'}パット）${h.clubs.length ? ' ' + h.clubs.map(esc).join(' › ') : ''}</span></div>`).join('')}</div>`;
+}
+
+/* ---------- ルールブック（ゴルフ規則 2023年版のよくある場面を、自分の言葉で要約） ---------- */
+// 図：アンプレヤブルの3つの選択肢
+const SVG_UNPLAY = `<svg class="rfig" viewBox="0 0 320 210" role="img" aria-label="アンプレヤブルの3つの選択肢の図">
+  <rect x="0" y="0" width="320" height="210" rx="10" class="f-bg"/>
+  <line x1="160" y1="22" x2="160" y2="200" class="f-line"/>
+  <path d="M120,92 A40,40 0 0 0 200,92 Z" class="f-zone"/>
+  <circle cx="160" cy="22" r="7" class="f-hole"/><text x="172" y="26" class="f-t">ホール</text>
+  <circle cx="160" cy="92" r="6" class="f-ball"/><text x="172" y="88" class="f-t">ボール（打てない）</text>
+  <text x="206" y="120" class="f-t f-c3">③ 横に2クラブ以内</text>
+  <text x="166" y="182" class="f-t f-c2">② 後方の線上</text>
+  <circle cx="160" cy="176" r="4" class="f-pt2"/>
+  <path d="M40,168 l10,10 M40,178 l10,-10" class="f-x"/><text x="18" y="196" class="f-t f-c1">① 前に打った場所</text>
+</svg>`;
+// 図：カート道でのニヤレストポイント（右打ち、ホールは上）
+const SVG_NP = `<svg class="rfig" viewBox="0 0 320 220" role="img" aria-label="カート道でのニヤレストポイントの図">
+  <rect x="0" y="0" width="320" height="220" rx="10" class="f-bg"/>
+  <rect x="140" y="0" width="44" height="220" class="f-path"/><text x="162" y="214" class="f-t f-mid">カート道</text>
+  <path d="M160,12 l0,-6 M150,12 l10,-8 10,8" class="f-arrow"/><text x="188" y="16" class="f-t">ホールの方向</text>
+  <circle cx="172" cy="96" r="6" class="f-ball"/><text x="172" y="80" class="f-t f-mid">ボール</text>
+  <circle cx="128" cy="96" r="5" class="f-np"/><text x="122" y="118" class="f-t f-end f-c2">A 左側</text>
+  <rect x="96" y="88" width="16" height="16" rx="3" class="f-feet"/>
+  <circle cx="228" cy="96" r="5" class="f-np2"/><text x="234" y="118" class="f-t f-c3">B 右側</text>
+  <rect x="196" y="88" width="16" height="16" rx="3" class="f-feet2"/>
+  <text x="10" y="152" class="f-t">右打ちは、ボールの左側に立って構える。</text>
+  <text x="10" y="168" class="f-t">B は「足（□）」が道にかからない所まで離れるので遠い。</text>
+  <text x="10" y="184" class="f-t">この場合、ボールに近い <tspan class="f-c2">A がニヤレストポイント</tspan>。</text>
+</svg>`;
+// 図：ペナルティーエリア（赤）の救済
+const SVG_PA = `<svg class="rfig" viewBox="0 0 320 210" role="img" aria-label="赤いペナルティーエリアの救済の図">
+  <rect x="0" y="0" width="320" height="210" rx="10" class="f-bg"/>
+  <ellipse cx="190" cy="78" rx="80" ry="42" class="f-water"/><text x="196" y="66" class="f-t f-mid">ペナルティーエリア（赤）</text>
+  <circle cx="190" cy="22" r="6" class="f-hole"/><text x="202" y="26" class="f-t">ホール</text>
+  <circle cx="200" cy="90" r="5" class="f-ball"/><text x="210" y="102" class="f-t">ボール</text>
+  <path d="M124,102 L88,102 A36,36 0 0 0 124,138 Z" class="f-zone2"/>
+  <line x1="190" y1="22" x2="72" y2="166" class="f-line"/>
+  <line x1="60" y1="196" x2="124" y2="102" class="f-shot"/>
+  <circle cx="124" cy="102" r="4" class="f-pt"/><text x="8" y="92" class="f-t">最後に横切った所</text>
+  <text x="10" y="128" class="f-t f-c3">③ 2クラブ以内</text>
+  <text x="84" y="176" class="f-t f-c2">② 後方の線上</text>
+  <path d="M55,186 l10,10 M55,196 l10,-10" class="f-x"/><text x="72" y="200" class="f-t f-c1">① 前の場所</text>
+</svg>`;
+
+const RULES = [
+  { id: 'pen', t: '罰打の早見表', icon: '⚖️', table: [
+    ['OB（アウトオブバウンズ）', '1打', '前に打った場所から打ち直し'],
+    ['ボールが見つからない（3分）', '1打', '前に打った場所から打ち直し'],
+    ['ペナルティーエリア（池など）から救済', '1打', '黄は2つ、赤は3つの方法から選ぶ'],
+    ['アンプレヤブル', '1打', '3つの方法から選ぶ（バンカーは別の方法も）'],
+    ['空振り', 'なし', '罰ではないが、1打に数える'],
+    ['2度打ち（1回のスイングで2回当たる）', 'なし', '1打だけ数えて、止まった所から'],
+    ['打った球が自分や自分の道具に当たる', 'なし', '止まった所からそのままプレー'],
+    ['止まっている自分の球を動かした', '1打', '元の場所に戻す（探していて動かしたときは無罰）'],
+    ['ルースインペディメント（落ち葉・小石）を取って球が動いた', '1打', '元の場所に戻す（グリーン上は無罰）'],
+    ['誤球（人の球を打った）', '2打', '自分の球でやり直す。直さずに次のティーで打つと失格'],
+    ['間違った場所から打った', '2打', 'そのまま続ける（大きな違反は直さないと失格）'],
+    ['ティーマーカーより前から打った', '2打', 'ティーイングエリアから打ち直し'],
+    ['バンカーで砂にクラブを付けた（構え・素振り・バックスイング）', '2打', 'そのままプレー'],
+    ['グリーン上で打った球が、グリーン上の他の球に当たった', '2打', '自分の球は止まった所から、当てられた球は元に戻す'],
+    ['旗竿（ピン）に当たった', 'なし', '立てたまま打ってよい'],
+    ['ライ・スタンス・スイングの区域を改善した', '2打', '例：後ろの枝を折る、地面を踏み固める'],
+    ['プレー中のホールで練習ストローク', '2打', 'ホールの間の、終わったグリーン付近でのパット練習はOK'],
+    ['アドバイスを求めた・与えた（同伴者に番手を聞く等）', '2打', '自分のキャディー・パートナーにはOK'],
+    ['クラブが15本以上', '2打', '違反したホールごと（最大4打）。気づいたらすぐに使わないと宣言'],
+  ]},
+  { id: 'after', t: '罰の後の処理（どこから打つか）', icon: '📍', items: [
+    { q: 'OB・紛失球の打ち直し（ストロークと距離）', a: `<ul>
+      <li>1打罰で、<b>前に打った場所</b>から打ち直します。</li>
+      <li>前の場所がティーなら、ティーイングエリアの中で、もう一度ティーアップできます。</li>
+      <li>フェアウェイなど（ジェネラルエリア）なら、前に打った地点から<b>1クラブレングス以内</b>で、ホールに近づかない所にドロップします。</li>
+      <li>グリーン上なら、元の場所にプレース（置く）します。</li></ul>
+      <p><b>数え方</b>：ティーショットがOB → 打ち直しは<b>第3打</b>（1打目＋罰1打）。</p>` },
+    { q: '暫定球（OBや紛失の可能性があるとき）', a: `<ul>
+      <li>打つ前に<b>「暫定球を打ちます」</b>と同伴者に宣言してから、前の場所から打ちます。宣言しないと、その球がインプレー（元の球は使えない）になります。</li>
+      <li>探しに前へ進む前に打ちます。</li>
+      <li>元の球がコース内で<b>3分以内</b>に見つかれば、元の球でプレー（暫定球は拾う、罰なし）。</li>
+      <li>元の球がOBか見つからなければ、暫定球が「ストロークと距離」の球になります。ティーから打った暫定球は<b>第3打</b>で、次が第4打。</li>
+      <li>ペナルティーエリアに入ったのが確実な場合は、暫定球は打てません。</li></ul>` },
+    { q: 'ペナルティーエリア（池・川など）に入ったとき', a: `${SVG_PA}<p>そのまま打つこともできます（無罰。クラブを地面に付けてもよい）。打てないときは<b>1打罰</b>で次から選びます。</p>
+      <ol><li><b>前の場所から打ち直す</b>（ストロークと距離）</li>
+      <li><b>後方線上</b>：ホールと「球が最後にエリアの境界を横切った所」を結ぶ線の後ろ側の、線上にドロップ。落ちた所から1クラブレングス以内に止まればOK（横切った所よりホールに近づかないこと）。</li>
+      <li><b>横に救済（赤だけ）</b>：最後に横切った所から<b>2クラブレングス以内</b>、ホールに近づかず、そのペナルティーエリアの外にドロップ。</li></ol>
+      <p>黄色の杭・線は①②だけ、赤色は①②③から選べます。「入ったのが確実（ほぼ確か）」でないと救済は受けられず、見つからなければ紛失球です。</p>` },
+    { q: 'ローカルルール「OB・紛失球の代替救済」（2打罰で前進）', a: `<ul>
+      <li>コースが採用しているときだけ使えます（スコアカードや掲示で確認）。</li>
+      <li><b>2打罰</b>で、球がなくなった（OBを横切った）辺りの近くのフェアウェイ側にドロップできます。打ち直しに戻らなくてよいので、プレーが早くなります。</li>
+      <li>暫定球を打っていたり、ペナルティーエリアに入ったことが確実なときは使えません。</li>
+      <li>日本のコースでよくある「前進4打（プレーイング4）」の特設ティーは、コース独自の決まりです。正式なルールではないので、競技では使えないことがあります。</li></ul>` },
+  ]},
+  { id: 'unplay', t: 'アンプレヤブル', icon: '🌳', items: [
+    { q: 'アンプレヤブルとは', a: `<ul><li>どこでも（ペナルティーエリアの中以外）、自分の判断で「打てない」と決めて、<b>1打罰</b>で救済を受けられます。同伴者の同意はいりません。</li>
+      <li>林の中、木の根元、深いラフ、ボールが木に引っかかったときなどに使います。</li></ul>` },
+    { q: '3つの選択肢（ジェネラルエリア）', a: `${SVG_UNPLAY}<ol>
+      <li><b>前に打った場所から打ち直す</b>（ストロークと距離）</li>
+      <li><b>後方線上</b>：ホールとボールを結んだ線の後ろ側の線上にドロップ（いくら下がってもよい）。落ちた所から1クラブレングス以内に止まればOK（元のボールよりホールに近づかないこと）。</li>
+      <li><b>横に2クラブレングス</b>：ボールのあった所から2クラブレングス以内で、ホールに近づかない所にドロップ。</li></ol>
+      <p>③で木の上のボールのときは、その真下の地面を基点にできます（ボールが確認できることが条件）。</p>` },
+    { q: 'バンカーの中でアンプレヤブル', a: `<ul><li>1打罰の②③は、<b>バンカーの中</b>にドロップします。</li>
+      <li>①の打ち直しも、1打罰でできます。</li>
+      <li><b>2打罰</b>なら、ホールとボールを結んだ線の後方の、<b>バンカーの外</b>にドロップできます（目玉で出せそうにないとき等）。</li></ul>` },
+    { q: '数え方の例', a: `<p>2打目が林の木の根元へ → アンプレヤブル（1打罰）→ 横にドロップして打つのは<b>第4打</b>。</p>` },
+  ]},
+  { id: 'np', t: 'ニヤレストポイントの決め方（無罰の救済）', icon: '🎯', items: [
+    { q: '無罰で救済を受けられるもの', a: `<ul>
+      <li><b>動かせない障害物</b>：カート道（舗装）、スプリンクラーの蓋、排水溝、杭で固定された物など。</li>
+      <li><b>異常なコース状態</b>：修理地（青杭・白線）、一時的な水（雨の水たまり）、動物の穴。</li>
+      <li>球やスタンス、スイングの区域がそれに当たるときに受けられます（グリーン上は打つラインに掛かるときも）。</li>
+      <li>ペナルティーエリアの中では受けられません。また、ほかの理由でどうせ打てない（木の根元に完全に埋まっている等）ときは受けられません。</li>
+      <li>白杭（OBの杭）は動かせない障害物ではないので、救済はありません。</li></ul>` },
+    { q: 'ニヤレストポイントの決め方（手順）', a: `${SVG_NP}<ol>
+      <li>そのショットで<b>実際に使うクラブ</b>を持ち、打つ方向・構え方を決めます。</li>
+      <li>障害物（例：カート道）から、<b>足もスイングも完全にかからなくなる</b>地点のうち、元のボールに<b>いちばん近い所</b>を探します。ホールに近づいてはいけません。</li>
+      <li>同じエリア（フェアウェイ・ラフならジェネラルエリア）の中で探します。</li>
+      <li>見つけた地点（ボールを置く位置）にティーなどで印をします。ここが<b>基点</b>です。</li>
+      <li>基点から<b>1クラブレングス以内</b>で、ホールに近づかない範囲が<b>救済エリア</b>。この中にドロップします。</li></ol>
+      <p><b>注意</b>：右側・左側の両方を試して、近い方を使います。見た目で近い側が、構えると足が掛かって遠くなることがあります。近い方がラフや悪いライでも、そこが救済の場所です（嫌ならそのまま打ってもよい）。</p>` },
+    { q: 'バンカー・グリーン上での無罰救済', a: `<ul>
+      <li><b>バンカーの中</b>（水たまり等）：バンカーの中でニヤレストポイントを決めてドロップ（無罰）。バンカーの中で完全な救済が無ければ、いちばん影響の少ない所でも可。</li>
+      <li>または<b>1打罰</b>で、ホールとボールを結んだ線の後方の、バンカーの外にドロップ。</li>
+      <li><b>グリーン上</b>：ニヤレストポイントにドロップではなく<b>プレース（置く）</b>します。グリーンの外になることもあります。</li></ul>` },
+    { q: '地面にくい込んだボール（目玉）', a: `<ul><li>ジェネラルエリア（フェアウェイやラフ）で、自分の打った勢いでできた穴にくい込んだときは<b>無罰</b>で救済を受けられます。</li>
+      <li>ボールの<b>すぐ後ろ</b>を基点に、1クラブレングス以内・ホールに近づかない所にドロップ。</li>
+      <li>バンカーの中の目玉には救済はありません（アンプレヤブルなら可）。</li></ul>` },
+  ]},
+  { id: 'drop', t: 'ドロップ・プレースのやり方', icon: '⬇️', items: [
+    { q: 'ドロップの仕方', a: `<ul><li><b>ひざの高さ</b>から、ボールを真下に落とします（投げたり回転をかけたりしない）。</li>
+      <li>落とした球が、自分や道具に当たらずに<b>救済エリアの中に落ち、その中に止まれば</b>OK。</li>
+      <li>エリアの外に出たら、もう一度ドロップ。2回目も出たら、2回目に<b>最初に地面に落ちた所</b>にプレースします。</li>
+      <li>救済のときは、ボールを拭いたり、別のボールに替えたりしてよいです。</li></ul>` },
+    { q: 'クラブレングスとは', a: `<p>自分のバッグの中で<b>パターを除いていちばん長いクラブ</b>（普通はドライバー）の長さ。1クラブレングス＝約1.1m、2クラブレングス＝約2.3mが目安です。</p>` },
+    { q: 'プレース（置く）・リプレース（戻す）', a: `<ul><li>動いた球を戻すときや、グリーン上の救済では、ボールを<b>手で置きます</b>。</li>
+      <li>元の位置が分からないときは、推定した位置に置きます。</li>
+      <li>拾う前には、ボールマーカーやティーで位置を<b>マーク</b>します（マークしないで拾うと1打罰）。</li></ul>` },
+  ]},
+  { id: 'green', t: 'グリーン上', icon: '⛳', items: [
+    { q: 'グリーン上でできること', a: `<ul>
+      <li>ボールをマークして拾い、拭けます。</li>
+      <li>スパイクの跡、ボールマーク、古いホールの埋め跡などの<b>損傷を直せます</b>（自然にできた凹凸や芝目はだめ）。</li>
+      <li>打つラインに触れてもOK（改善しなければ）。砂やばらばらの土も取り除けます。</li>
+      <li>旗竿は立てたまま打っても、抜いてもOK。立てたままで当たっても無罰です。</li></ul>` },
+    { q: 'グリーン上でボールが動いた', a: `<ul>
+      <li>自分や同伴者がうっかり動かした → <b>無罰</b>で元の場所に戻します。</li>
+      <li>マークして戻した後に、風などで動いた → 元の場所に戻します。</li>
+      <li>マークする前に風などで動いた → 止まった所からプレー。</li></ul>` },
+    { q: '他のボールに当てたとき', a: `<ul><li>打つ前に<b>両方ともグリーン上</b>にあったボールに当てたら、ストロークプレーでは<b>2打罰</b>。</li>
+      <li>自分のボールは止まった所から、当てられたボールは元の位置に戻します。</li>
+      <li>邪魔になりそうなボールは、マークして拾ってもらいましょう。</li></ul>` },
+  ]},
+  { id: 'bunker', t: 'バンカー', icon: '🏖️', items: [
+    { q: 'バンカーでしてはいけないこと（2打罰）', a: `<ul>
+      <li>手やクラブで砂に触れて、砂の状態を確かめる。</li>
+      <li>ボールの直前・直後の砂にクラブを付ける（構えでソールする）。</li>
+      <li>素振りやバックスイングで砂に触れる。</li></ul>` },
+    { q: 'バンカーでしてよいこと', a: `<ul><li>落ち葉・小石などの<b>ルースインペディメントを取り除く</b>（ボールを動かしたら1打罰）。</li>
+      <li>レーキなどの動かせる障害物を取り除く。</li>
+      <li>クラブを杖代わりにして休む、クラブを砂の上に置く、転ばないように支える。</li>
+      <li>打ち終わった後に砂をならす。</li></ul>` },
+  ]},
+  { id: 'tee', t: 'ティーイングエリア', icon: '🚩', items: [
+    { q: '打ってよい範囲', a: `<p>2つのティーマーカーを結んだ線から、<b>後ろに2クラブレングス</b>までの長方形の中。ボールがこの中にあれば、足は外に出てもよいです。前から打つと2打罰で打ち直し。</p>` },
+    { q: 'ティーから落ちた・空振り', a: `<ul><li>構えたときにボールがティーから落ちた → 無罰で、もう一度ティーアップ。</li>
+      <li>空振りは1打に数えます。ティーアップしたまま次を打ってよいです。</li>
+      <li>当たってティーイングエリアの中に止まった球は、ティーアップし直してもOK。</li></ul>` },
+  ]},
+  { id: 'other', t: 'その他のよくある場面', icon: '❓', items: [
+    { q: 'ボールの確認', a: `<p>自分の球か分からないときは、マークしてから拾って確認できます。拭くのは確認に必要な分だけ。確認したら元の位置に戻します。使うボールには自分だけの印を付けておきましょう。</p>` },
+    { q: 'ボールを探していて動かした', a: `<p>探している途中でうっかり動かしたら<b>無罰</b>で元の場所に戻します。探す時間は<b>3分</b>まで。</p>` },
+    { q: 'ルースインペディメントと動かせる障害物', a: `<ul>
+      <li><b>ルースインペディメント</b>（落ち葉、枝、小石、虫など自然の物）：コースのどこでも取り除けます。ボールが動いたら1打罰で元に戻す（グリーン上は無罰）。</li>
+      <li><b>動かせる障害物</b>（レーキ、ペットボトル、カートなど人工の物）：取り除けます。ボールが動いても無罰で元に戻す。</li></ul>` },
+    { q: '打った球がカートや人・動物に当たった', a: `<p>無罰で、止まった所からそのままプレーします。ただし、グリーン上から打った球が、グリーン上の人・動物・動かせる障害物に当たったときは、無罰で打ち直します。</p>` },
+    { q: 'スコアの記入', a: `<p>ストロークプレーでは、ホールごとの打数を正しく書いて提出。実際より少ない打数を書くと失格、多いとその打数のままになります。合計の計算間違いは罰なし。</p>` },
+  ]},
+];
+
+// 検索：キーワードが含まれる行・項目だけ出す
+const rText = h => h.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '');
+function rulesList(q){
+  q = (q || '').trim();
+  const hit = s => !q || s.toLowerCase().includes(q.toLowerCase());
+  const out = RULES.map(c => {
+    const rows = (c.table || []).filter(r => hit(r.join(' ')) || hit(c.t));
+    const items = (c.items || []).filter(x => hit(x.q + rText(x.a)) || hit(c.t));
+    if (!rows.length && !items.length) return '';
+    const open = q || ui.rules?.open === c.id;
+    return `<details class="rcat" id="rc-${c.id}" ${open ? 'open' : ''}><summary><span>${c.icon}</span> ${c.t}</summary>
+      ${rows.length ? `<table class="ct rtab"><tr><th>場面</th><th>罰</th><th>その後</th></tr>${rows.map(r => `<tr><td class="nm">${r[0]}</td><td class="pn">${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>` : ''}
+      ${items.map(x => `<details class="ritem" ${q ? 'open' : ''}><summary>${x.q}</summary><div class="ra">${x.a}</div></details>`).join('')}
+    </details>`;
+  }).join('');
+  return out || '<p class="empty">見つかりませんでした。別の言葉で探してください。</p>';
+}
+function viewRules(){
+  return `<div class="sheet-bg" data-act="rclose"></div>
+  <div class="sheet-body" role="dialog" aria-label="ルールブック">
+    <div class="sheet-head"><div><div class="course">📖 ルールブック</div><div class="sub">ゴルフ規則（2023年版）のよくある場面</div></div>
+      <button class="icon-btn" data-act="rclose" aria-label="閉じる">✕</button></div>
+    <input id="rq" type="search" placeholder="キーワードで探す（例：OB、カート道、バンカー）" autocomplete="off" value="${esc(ui.rules?.q || '')}">
+    <div class="rjump">${RULES.map(c => `<button class="chip xs" data-act="rjump" data-v="${c.id}">${c.icon} ${c.t.replace(/（.*）/, '')}</button>`).join('')}</div>
+    <div id="rlist">${rulesList(ui.rules?.q)}</div>
+    <p class="hint">日本ゴルフ協会（JGA）の「ゴルフ規則」2023年版をもとに、よくある場面を分かりやすくまとめたものです。正式な内容は規則書で確認してください。コースのローカルルールがあれば、そちらが優先されます。</p>
+  </div>`;
 }
 
 /* ---------- 練習（パット練習のメニュー・記録・成績） ---------- */
@@ -2420,6 +2668,12 @@ document.addEventListener('click', e => {
   const a = t.dataset.act, v = t.dataset.v;
   const r = active(), h = r ? r.holes[ui.hole] : null;
   switch (a){
+    case 'rules': ui.rules = { open: v || null, q: '' }; render(); return;
+    case 'rclose': ui.rules = null; render(); return;
+    case 'rjump': {
+      const el = $('#rc-' + v); if (!el) return;
+      ui.rules.open = v; el.open = true; el.scrollIntoView({ block: 'start', behavior: 'smooth' }); return;
+    }
     case 'tab': ui.tab = t.dataset.tab; ui.detail = null; ui.holeInfo = null; ui.roundEdit = null; ui.pdone = null; render(); scrollTo(0, 0); return;
     // パット練習
     case 'pplace': ui.pplace = v; render(); return;
@@ -2709,6 +2963,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'f-course') $('#ninesel').innerHTML = nineSelector();
   if (e.target.id === 're-club' && ui.roundEdit){ ui.roundEdit.club = e.target.value; $('#resel').innerHTML = reSelector(); }
   if (e.target.id === 're-date' && ui.roundEdit) ui.roundEdit.date = e.target.value;
+  if (e.target.id === 'rq' && ui.rules){ ui.rules.q = e.target.value; $('#rlist').innerHTML = rulesList(e.target.value); }
   if (e.target.id === 'p-memo' && db.practice.cur){ db.practice.cur.memo = e.target.value; save(); }
   // 攻略メモは打つたびに保存（画面は描き直さない）
   if (e.target.id === 'memo' && ui.holeInfo){
