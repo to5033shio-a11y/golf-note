@@ -125,6 +125,25 @@ table.ct th:nth-child(2){width:36%}
 .shot.sel{outline:2px solid var(--accent);outline-offset:1px;border-radius:6px}
 button.shot{background:none;border:0;padding:2px 3px;color:inherit;font:inherit;font-weight:700;font-size:14px}
 .shot .miss,.cl .miss{font-style:normal;font-size:10px;font-weight:700;color:var(--critical);margin-left:3px}
+.hdr-rules{margin-left:auto;border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;color:var(--accent)}
+.rterm{display:inline;background:none;border:0;padding:0;font:inherit;color:var(--accent);font-weight:700;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
+#rfigpop{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:16px}
+#rfigpop[hidden]{display:none}
+.rf-bg{position:absolute;inset:0;background:rgba(0,0,0,.5)}
+.rf-card{position:relative;width:100%;max-width:420px;max-height:90vh;overflow:auto;background:var(--surface);border-radius:16px;padding:14px}
+.rf-card .sheet-head{align-items:center}
+.rf-card .rfig{max-width:none}
+.rf-cap{font-size:14px;line-height:1.6;margin:6px 0 0}
+.f-fw{fill:#cfe5c4}.f-ob{stroke:#666;stroke-width:2;stroke-dasharray:6 4}.f-stake{fill:#fff;stroke:#333;stroke-width:1}
+.f-tee{fill:#f5c542;stroke:#0b0b0b;stroke-width:1}.f-shot2{stroke:#1f6f43;stroke-width:2;fill:none}.f-shot{fill:none}
+.f-tree{fill:#5d8f4e;opacity:.85}.f-bubble{fill:#fff;stroke:#333;stroke-width:1}
+.f-ngzone{fill:rgba(194,53,53,.12);stroke:#c23535;stroke-width:1;stroke-dasharray:4 3}.f-ng{fill:#c23535;font-weight:700}
+.f-club{stroke:#333;stroke-width:3;stroke-linecap:round}.f-head{fill:#333}
+.f-person{fill:none;stroke:#0b0b0b;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.f-water-y{fill:#a9d3ee;stroke:#e0b000;stroke-width:2.5;stroke-dasharray:8 4}
+.f-soil{fill:#d9c09a}.f-sand{fill:#f1e2b8;stroke:#c9b27a;stroke-width:2}
+.f-leaf{fill:#7aa95c}.f-stone{fill:#9a9a94}.f-mark{fill:#c23535;stroke:#fff;stroke-width:1.5}
+.f-s{font-size:10.5px;fill:#0b0b0b;font-family:system-ui,sans-serif}
 #rq{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--text)}
 .rjump{display:flex;gap:6px;overflow-x:auto;margin:10px 0 4px;padding-bottom:4px}
 .rjump .chip{flex:none}
@@ -394,11 +413,13 @@ table.sc [data-act]{cursor:pointer}
 <header><div class="in">
   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#1f6f43"/><path d="M10 5v13" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><path d="M10.6 5.2l6 2.6-6 2.6z" fill="#f5c542"/><ellipse cx="12" cy="18.2" rx="4.5" ry="1.2" fill="#fff" opacity=".5"/></svg>
   <h1>ゴルフノート</h1>
+  <button class="hdr-rules" data-act="rules" aria-label="ルールブックを開く">📖 ルール</button>
 </div></header>
 
 <main></main>
 
 <div id="sheet" hidden></div>
+<div id="rfigpop" hidden></div>
 <div id="mapview" hidden></div>
 
 <nav class="tabs"><div class="in">
@@ -1323,6 +1344,169 @@ const RULES = [
   ]},
 ];
 
+// わかりにくい用語のイラスト（ルールブックの文中の用語をタップすると出る）
+const FIG_RESTROKE = `<svg class="rfig" viewBox="0 0 320 210" role="img" aria-label="OBの打ち直しの図">
+  <rect width="320" height="210" rx="10" class="f-bg"/>
+  <rect x="100" y="8" width="120" height="194" rx="30" class="f-fw"/>
+  <line x1="270" y1="8" x2="270" y2="202" class="f-ob"/>
+  <rect x="267" y="30" width="6" height="14" class="f-stake"/><rect x="267" y="80" width="6" height="14" class="f-stake"/><rect x="267" y="130" width="6" height="14" class="f-stake"/><rect x="267" y="176" width="6" height="14" class="f-stake"/>
+  <text x="316" y="22" class="f-t f-end">白杭（OB）</text>
+  <rect x="148" y="182" width="24" height="12" rx="2" class="f-tee"/><text x="180" y="193" class="f-t">ティー</text>
+  <path d="M160,182 Q250,140 296,62" class="f-shot"/><circle cx="296" cy="60" r="5" class="f-ball"/>
+  <text x="262" y="66" class="f-t f-end f-c1">1打目がOB</text>
+  <path d="M160,182 L160,70" class="f-shot2"/><circle cx="160" cy="66" r="5" class="f-ball"/>
+  <text x="150" y="50" class="f-t f-end f-c2">同じ場所から打ち直し</text>
+  <text x="10" y="120" class="f-t">1打目＋罰1打</text><text x="10" y="136" class="f-t f-c2">→ 打ち直しは第3打</text>
+</svg>`;
+const FIG_PROV = `<svg class="rfig" viewBox="0 0 320 244" role="img" aria-label="暫定球の図">
+  <rect width="320" height="244" rx="10" class="f-bg"/>
+  <rect x="100" y="8" width="120" height="194" rx="30" class="f-fw"/>
+  <circle cx="252" cy="62" r="16" class="f-tree"/><circle cx="276" cy="84" r="16" class="f-tree"/><circle cx="250" cy="102" r="14" class="f-tree"/>
+  <rect x="148" y="182" width="24" height="12" rx="2" class="f-tee"/>
+  <path d="M160,182 Q240,150 262,84" class="f-shot"/><text x="316" y="30" class="f-t f-end f-c1">1打目：見つかる？</text>
+  <path d="M160,182 L168,78" class="f-shot2"/><circle cx="168" cy="74" r="5" class="f-ball"/><text x="160" y="60" class="f-t f-mid f-c2">暫定球</text>
+  <rect x="6" y="112" width="134" height="40" rx="8" class="f-bubble"/>
+  <text x="14" y="129" class="f-t">「暫定球を打ちます」</text><text x="14" y="145" class="f-t">と言ってから打つ</text>
+  <text x="10" y="220" class="f-t">3分以内に見つかる → 元の球でプレー</text>
+  <text x="10" y="236" class="f-t">見つからない・OB → 暫定球で（第3打）</text>
+</svg>`;
+const FIG_BACKLINE = `<svg class="rfig" viewBox="0 0 320 210" role="img" aria-label="後方線上の救済の図">
+  <rect width="320" height="210" rx="10" class="f-bg"/>
+  <line x1="160" y1="22" x2="160" y2="182" class="f-line"/>
+  <circle cx="160" cy="22" r="7" class="f-hole"/><text x="172" y="26" class="f-t">ホール</text>
+  <circle cx="160" cy="76" r="5" class="f-pt"/><text x="172" y="72" class="f-t">基点（ボール、または</text><text x="172" y="87" class="f-t">エリアを横切った所）</text>
+  <circle cx="160" cy="150" r="20" class="f-zone"/><circle cx="160" cy="150" r="4" class="f-pt2"/>
+  <text x="132" y="146" class="f-t f-end f-c2">線上に</text><text x="132" y="161" class="f-t f-end f-c2">ドロップ</text>
+  <path d="M214,108 L214,180 M208,172 l6,8 6,-8" class="f-arrow"/><text x="222" y="140" class="f-t">いくら</text><text x="222" y="155" class="f-t">下がってもよい</text>
+  <text x="10" y="200" class="f-t">落ちた所から1クラブ以内に止まればOK</text>
+</svg>`;
+const FIG_CLUBLEN = `<svg class="rfig" viewBox="0 0 320 210" role="img" aria-label="クラブレングスと救済エリアの図">
+  <rect width="320" height="210" rx="10" class="f-bg"/>
+  <circle cx="160" cy="18" r="7" class="f-hole"/><text x="172" y="22" class="f-t">ホール</text>
+  <path d="M90,118 A70,70 0 0 1 230,118 Z" class="f-ngzone"/><text x="160" y="84" class="f-t f-mid f-ng">ホールに近づく側は ✕</text>
+  <path d="M90,118 A70,70 0 0 0 230,118 Z" class="f-zone"/><text x="160" y="166" class="f-t f-mid f-c3">救済エリア</text>
+  <line x1="160" y1="118" x2="222" y2="148" class="f-club"/><ellipse cx="225" cy="150" rx="7" ry="4" class="f-head"/>
+  <circle cx="160" cy="118" r="5" class="f-pt"/><text x="150" y="114" class="f-t f-end">基点</text>
+  <text x="316" y="200" class="f-t f-end">1クラブレングス＝ドライバー1本分（約1.1m）</text>
+</svg>`;
+const FIG_DROP = `<svg class="rfig" viewBox="0 0 320 210" role="img" aria-label="ドロップの仕方の図">
+  <rect width="320" height="210" rx="10" class="f-bg"/>
+  <rect x="0" y="170" width="320" height="40" class="f-fw"/>
+  <circle cx="110" cy="40" r="12" class="f-person"/><line x1="110" y1="52" x2="110" y2="110" class="f-person"/>
+  <path d="M110,110 L103,140 L96,170 M110,110 L117,140 L124,170" class="f-person"/>
+  <path d="M110,70 L150,138" class="f-person"/>
+  <line x1="86" y1="140" x2="190" y2="140" class="f-line"/><text x="82" y="144" class="f-t f-end">ひざ</text>
+  <circle cx="156" cy="146" r="6" class="f-ball"/><path d="M156,154 L156,166 M151,160 l5,6 5,-6" class="f-arrow"/>
+  <ellipse cx="166" cy="176" rx="54" ry="7" class="f-zone"/>
+  <text x="200" y="110" class="f-t f-c2">ひざの高さから</text><text x="200" y="126" class="f-t f-c2">真下に落とす</text>
+  <text x="10" y="200" class="f-t">救済エリアに落ちて、その中に止まればOK</text>
+</svg>`;
+const FIG_TEE = `<svg class="rfig" viewBox="0 0 320 210" role="img" aria-label="ティーイングエリアの図">
+  <rect width="320" height="210" rx="10" class="f-bg"/>
+  <path d="M160,26 l0,-14 M152,20 l8,-8 8,8" class="f-arrow"/><text x="172" y="22" class="f-t">ホールの方向</text>
+  <rect x="100" y="64" width="120" height="80" class="f-zone"/>
+  <line x1="100" y1="64" x2="220" y2="64" class="f-line"/>
+  <circle cx="100" cy="64" r="7" class="f-tee"/><circle cx="220" cy="64" r="7" class="f-tee"/><text x="228" y="60" class="f-t">ティーマーカー</text>
+  <path d="M236,70 L236,140 M230,70 h12 M230,140 h12" class="f-arrow"/><text x="246" y="102" class="f-t f-c3">後ろへ</text><text x="246" y="117" class="f-t f-c3">2クラブ</text>
+  <circle cx="160" cy="108" r="5" class="f-ball"/><text x="160" y="128" class="f-t f-mid f-c2">○ ここから打つ</text>
+  <circle cx="160" cy="44" r="5" class="f-ball"/><text x="92" y="48" class="f-t f-end f-ng">✕ 前は2打罰</text>
+  <text x="10" y="176" class="f-t">ボールがこの長方形の中ならOK。</text><text x="10" y="192" class="f-t">足は外に出てもよい。</text>
+</svg>`;
+const FIG_YR = `<svg class="rfig" viewBox="0 0 320 210" role="img" aria-label="黄色と赤色のペナルティーエリアの違いの図">
+  <rect width="320" height="210" rx="10" class="f-bg"/>
+  <line x1="160" y1="10" x2="160" y2="180" class="f-line"/>
+  <text x="80" y="24" class="f-t f-mid">黄色の杭・線</text><ellipse cx="80" cy="66" rx="58" ry="26" class="f-water-y"/>
+  <text x="14" y="118" class="f-t">① 前の場所から</text><text x="14" y="136" class="f-t">② 後方線上</text><text x="14" y="154" class="f-t f-ng">③ 横は ✕</text>
+  <text x="240" y="24" class="f-t f-mid">赤色の杭・線</text><ellipse cx="240" cy="66" rx="58" ry="26" class="f-water"/>
+  <text x="174" y="118" class="f-t">① 前の場所から</text><text x="174" y="136" class="f-t">② 後方線上</text><text x="174" y="154" class="f-t f-c3">③ 横に2クラブ</text>
+  <text x="160" y="200" class="f-t f-mid">どちらも1打罰（そのまま打てば無罰）</text>
+</svg>`;
+const FIG_EMBED = `<svg class="rfig" viewBox="0 0 320 210" role="img" aria-label="地面にくい込んだボールの図">
+  <rect width="320" height="210" rx="10" class="f-bg"/>
+  <rect x="0" y="100" width="320" height="110" class="f-soil"/><rect x="0" y="94" width="320" height="8" class="f-fw"/>
+  <path d="M300,60 l-40,0 M268,54 l-8,6 8,6" class="f-arrow"/><text x="300" y="50" class="f-t f-end">← ホール</text>
+  <circle cx="150" cy="104" r="12" class="f-ball"/>
+  <circle cx="172" cy="96" r="4" class="f-pt"/><text x="180" y="84" class="f-t">すぐ後ろが基点</text>
+  <text x="10" y="70" class="f-t">自分の打った勢いで</text><text x="10" y="86" class="f-t">地面にめり込んだ</text>
+  <text x="10" y="150" class="f-t">フェアウェイ・ラフ：無罰で、基点から</text><text x="10" y="166" class="f-t">1クラブ以内にドロップ</text>
+  <text x="10" y="192" class="f-t f-ng">バンカーの中は救済なし</text>
+</svg>`;
+const FIG_BUNKER = `<svg class="rfig" viewBox="0 0 320 210" role="img" aria-label="バンカーでのアンプレヤブルの図">
+  <rect width="320" height="210" rx="10" class="f-bg"/>
+  <line x1="160" y1="20" x2="160" y2="206" class="f-line"/>
+  <circle cx="160" cy="20" r="7" class="f-hole"/><text x="172" y="24" class="f-t">ホール</text>
+  <ellipse cx="160" cy="98" rx="110" ry="44" class="f-sand"/>
+  <circle cx="160" cy="80" r="5" class="f-ball"/><text x="170" y="76" class="f-t">ボール</text>
+  <circle cx="160" cy="118" r="4" class="f-pt2"/><text x="150" y="122" class="f-t f-end f-c2">1打罰：バンカーの中</text>
+  <circle cx="160" cy="172" r="4" class="f-pt2"/><text x="170" y="176" class="f-t f-c3">2打罰：後方の</text><text x="170" y="191" class="f-t f-c3">バンカーの外</text>
+</svg>`;
+const FIG_LOOSE = `<svg class="rfig" viewBox="0 0 320 210" role="img" aria-label="ルースインペディメントと障害物の違いの図">
+  <rect width="320" height="210" rx="10" class="f-bg"/>
+  <line x1="107" y1="10" x2="107" y2="200" class="f-line"/><line x1="213" y1="10" x2="213" y2="200" class="f-line"/>
+  <text x="53" y="22" class="f-s f-mid">ルースイン</text><text x="53" y="36" class="f-s f-mid">ペディメント</text>
+  <ellipse cx="36" cy="66" rx="12" ry="6" class="f-leaf" transform="rotate(-30 36 66)"/><ellipse cx="68" cy="70" rx="9" ry="6" class="f-stone"/>
+  <text x="53" y="104" class="f-s f-mid">落ち葉・小石</text><text x="53" y="146" class="f-s f-mid f-c2">取り除ける</text><text x="53" y="164" class="f-s f-mid f-ng">球が動いたら</text><text x="53" y="178" class="f-s f-mid f-ng">1打罰</text>
+  <text x="160" y="29" class="f-s f-mid">動かせる障害物</text>
+  <line x1="140" y1="54" x2="164" y2="78" class="f-club"/><line x1="160" y1="82" x2="172" y2="70" class="f-club"/><rect x="176" y="56" width="10" height="24" rx="3" class="f-stone"/>
+  <text x="160" y="104" class="f-s f-mid">レーキ・ボトル</text><text x="160" y="146" class="f-s f-mid f-c2">取り除ける</text><text x="160" y="164" class="f-s f-mid">球が動いても</text><text x="160" y="178" class="f-s f-mid">無罰</text>
+  <text x="267" y="29" class="f-s f-mid">動かせない障害物</text>
+  <rect x="232" y="52" width="40" height="34" class="f-path"/><circle cx="292" cy="70" r="8" class="f-stone"/>
+  <text x="267" y="104" class="f-s f-mid">カート道・散水栓</text><text x="267" y="146" class="f-s f-mid f-c2">無罰で救済</text><text x="267" y="164" class="f-s f-mid">（ニヤレスト</text><text x="267" y="178" class="f-s f-mid">ポイント）</text>
+</svg>`;
+const FIG_MARK = `<svg class="rfig" viewBox="0 0 320 146" role="img" aria-label="ボールのマークの仕方の図">
+  <rect width="320" height="146" rx="10" class="f-bg"/>
+  <rect x="0" y="16" width="320" height="80" class="f-fw"/>
+  <circle cx="280" cy="56" r="9" class="f-hole"/><text x="280" y="38" class="f-t f-mid">ホール</text>
+  <circle cx="150" cy="56" r="9" class="f-ball"/><circle cx="128" cy="56" r="6" class="f-mark"/>
+  <text x="122" y="80" class="f-t f-end f-c2">マーカー</text>
+  <text x="10" y="116" class="f-t">ボールのすぐ後ろ（ホールと反対側）に置いてから拾う</text>
+  <text x="10" y="134" class="f-t f-ng">マークせずに拾うと1打罰</text>
+</svg>`;
+
+// cat：「くわしく見る」で開くルールブックの項目
+const FIGS = {
+  restroke: { t: '打ち直し（ストロークと距離）', svg: FIG_RESTROKE, cat: 'after', cap: '1打罰で、前に打った場所から打ち直します。ティーからOBなら、打ち直しは第3打です。' },
+  provisional: { t: '暫定球', svg: FIG_PROV, cat: 'after', cap: '元の球がOBか見つからないかもしれないとき、探しに行く前に打っておく球です。必ず「暫定球」と言ってから打ちます。' },
+  pa: { t: 'ペナルティーエリア（赤）の救済', svg: SVG_PA, cat: 'after', cap: '球が最後にエリアの境界を横切った所が基点です。赤は①②③、黄は①②から選びます（1打罰）。' },
+  yellowred: { t: '黄色と赤色の違い', svg: FIG_YR, cat: 'after', cap: '赤色のペナルティーエリアだけ、横に2クラブレングスの救済ができます。' },
+  unplay: { t: 'アンプレヤブル', svg: SVG_UNPLAY, cat: 'unplay', cap: '打てないと自分で決めたら、1打罰で①②③から選びます。ペナルティーエリアの中ではできません。' },
+  bunker: { t: 'バンカーでアンプレヤブル', svg: FIG_BUNKER, cat: 'unplay', cap: '1打罰ならバンカーの中にドロップ。2打罰なら、ホールとボールを結んだ線の後方の、バンカーの外に出せます。' },
+  backline: { t: '後方線上の救済', svg: FIG_BACKLINE, cat: 'unplay', cap: 'ホールと基点を結んだ線を後ろに伸ばし、その線上にドロップします。距離はいくら下がっても構いません。' },
+  np: { t: 'ニヤレストポイント', svg: SVG_NP, cat: 'np', cap: '実際に使うクラブで構えて、足もスイングも障害物にかからない、元のボールにいちばん近い所。両側を試して近い方を使います。' },
+  clublen: { t: 'クラブレングスと救済エリア', svg: FIG_CLUBLEN, cat: 'drop', cap: '基点から決まった長さ（1または2クラブレングス）以内で、ホールに近づかない範囲が救済エリアです。' },
+  drop: { t: 'ドロップの仕方', svg: FIG_DROP, cat: 'drop', cap: 'ひざの高さから真下に落とします。2回続けてエリアの外に出たら、2回目に最初に落ちた所に置きます。' },
+  teebox: { t: 'ティーイングエリア', svg: FIG_TEE, cat: 'tee', cap: '2つのティーマーカーを結んだ線から、後ろに2クラブレングスまでの長方形の中から打ちます。' },
+  embedded: { t: '地面にくい込んだボール（目玉）', svg: FIG_EMBED, cat: 'np', cap: 'フェアウェイやラフで自分の打った勢いでめり込んだら、無罰でボールのすぐ後ろを基点に1クラブレングス以内にドロップします。' },
+  loose: { t: 'ルースインペディメントと障害物', svg: FIG_LOOSE, cat: 'other', cap: '自然の物はルースインペディメント、人工の物は障害物。動かせない障害物（カート道など）からは無罰で救済を受けられます。' },
+  mark: { t: 'ボールのマーク', svg: FIG_MARK, cat: 'drop', cap: '拾う前に、ボールのすぐ後ろにマーカーやティーを置いて位置を示します。' },
+};
+// 文中でイラストを出す用語（長いものから順に調べる）。値が空なら、その言葉はリンクにしない
+const TERMS = { 'ニヤレストポイント': 'np', 'ルースインペディメント': 'loose', '動かせない障害物': 'loose', '動かせる障害物': 'loose', 'ペナルティーエリア': 'pa',
+  'アンプレヤブル': 'unplay', 'ストロークと距離': 'restroke', 'ティーイングエリア': 'teebox', 'ティーマーカー': 'teebox', 'クラブレングス': 'clublen', '救済エリア': 'clublen',
+  '後方の線上': 'backline', '後方線上': 'backline', 'バンカーの外': 'bunker', '黄色の杭': 'yellowred', '黄は2つ': 'yellowred', 'ボールマーク': '', '暫定球': 'provisional',
+  '打ち直し': 'restroke', 'ドロップ': 'drop', 'くい込んだ': 'embedded', '目玉': 'embedded', 'マークして': 'mark', 'マーク': 'mark' };
+const TERM_RE = new RegExp(Object.keys(TERMS).sort((a, b) => b.length - a.length).join('|'), 'g');
+// 文の中の用語を、タップでイラストが出るボタンにする（図の中と、同じ図を2回は除く）
+function linkTerms(html){
+  const used = new Set(Object.keys(FIGS).filter(k => html.includes(FIGS[k].svg)));
+  return html.split(/(<svg[\s\S]*?<\/svg>)/).map(p => p.startsWith('<svg') ? p
+    : p.split(/(<[^>]+>)/).map(x => x.startsWith('<') ? x : x.replace(TERM_RE, m => {
+        const id = TERMS[m]; if (!id || used.has(id)) return m;
+        used.add(id); return `<button class="rterm" data-act="rfig" data-v="${id}">${m}</button>`;
+      })).join('')).join('');
+}
+function showFig(id){
+  const F = FIGS[id], el = $('#rfigpop'); if (!F || !el) return;
+  el.innerHTML = `<div class="rf-bg" data-act="rfigclose"></div>
+    <div class="rf-card" role="dialog" aria-label="${F.t}">
+      <div class="sheet-head"><b>${F.t}</b><button class="icon-btn" data-act="rfigclose" aria-label="閉じる">✕</button></div>
+      ${F.svg}<p class="rf-cap">${F.cap}</p>
+      <div class="row-btns"><button class="link" data-act="rfigmore" data-v="${F.cat}">くわしく見る ›</button>
+        <button class="secondary" data-act="rfigclose" style="margin-left:auto">閉じる</button></div></div>`;
+  el.hidden = false;
+}
+function hideFig(){ const el = $('#rfigpop'); if (el){ el.hidden = true; el.innerHTML = ''; } }
+
 // 検索：キーワードが含まれる行・項目だけ出す
 const rText = h => h.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '');
 function rulesList(q){
@@ -1334,8 +1518,8 @@ function rulesList(q){
     if (!rows.length && !items.length) return '';
     const open = q || ui.rules?.open === c.id;
     return `<details class="rcat" id="rc-${c.id}" ${open ? 'open' : ''}><summary><span>${c.icon}</span> ${c.t}</summary>
-      ${rows.length ? `<table class="ct rtab"><tr><th>場面</th><th>罰</th><th>その後</th></tr>${rows.map(r => `<tr><td class="nm">${r[0]}</td><td class="pn">${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>` : ''}
-      ${items.map(x => `<details class="ritem" ${q ? 'open' : ''}><summary>${x.q}</summary><div class="ra">${x.a}</div></details>`).join('')}
+      ${rows.length ? `<table class="ct rtab"><tr><th>場面</th><th>罰</th><th>その後</th></tr>${rows.map(r => { const L = linkTerms(r[0] + '\u0001' + r[2]).split('\u0001'); return `<tr><td class="nm">${L[0]}</td><td class="pn">${r[1]}</td><td>${L[1]}</td></tr>`; }).join('')}</table>` : ''}
+      ${items.map(x => `<details class="ritem" ${q ? 'open' : ''}><summary>${x.q}</summary><div class="ra">${linkTerms(x.a)}</div></details>`).join('')}
     </details>`;
   }).join('');
   return out || '<p class="empty">見つかりませんでした。別の言葉で探してください。</p>';
@@ -1343,7 +1527,7 @@ function rulesList(q){
 function viewRules(){
   return `<div class="sheet-bg" data-act="rclose"></div>
   <div class="sheet-body" role="dialog" aria-label="ルールブック">
-    <div class="sheet-head"><div><div class="course">📖 ルールブック</div><div class="sub">ゴルフ規則（2023年版）のよくある場面</div></div>
+    <div class="sheet-head"><div><div class="course">📖 ルールブック</div><div class="sub">下線の言葉をタップするとイラストが出ます</div></div>
       <button class="icon-btn" data-act="rclose" aria-label="閉じる">✕</button></div>
     <input id="rq" type="search" placeholder="キーワードで探す（例：OB、カート道、バンカー）" autocomplete="off" value="${esc(ui.rules?.q || '')}">
     <div class="rjump">${RULES.map(c => `<button class="chip xs" data-act="rjump" data-v="${c.id}">${c.icon} ${c.t.replace(/（.*）/, '')}</button>`).join('')}</div>
@@ -1749,7 +1933,7 @@ document.addEventListener('visibilitychange', gpsSync);
 function gpsUpdate(moved){
   const r = active();
   // まとめて入力中は、自動でホールやグリーンモードに切り替えない（入力の途中で画面が変わらないように）
-  const busy = ui.clubBatch === ui.hole;
+  const busy = ui.clubBatch === ui.hole || !!ui.rules;   // ルールブックを見ている間も切り替えない
   if (moved && r && ui.tab === 'round' && !ui.holeInfo && !busy && db.settings.autoNext && autoNext(r)) return;
   if (moved && r && ui.tab === 'round' && !ui.holeInfo && !ui.roundEdit && !busy && db.settings.autoGreen && autoGreen(r)) return;
   if (r && ui.tab === 'round'){
@@ -2669,7 +2853,14 @@ document.addEventListener('click', e => {
   const r = active(), h = r ? r.holes[ui.hole] : null;
   switch (a){
     case 'rules': ui.rules = { open: v || null, q: '' }; render(); return;
-    case 'rclose': ui.rules = null; render(); return;
+    case 'rclose': ui.rules = null; hideFig(); render(); return;
+    case 'rfig': showFig(v); return;
+    case 'rfigclose': hideFig(); return;
+    case 'rfigmore': {
+      hideFig(); const el = $('#rc-' + v); if (!el) return;
+      ui.rules.open = v; el.open = true; el.querySelectorAll('.ritem').forEach(d => { if (d.innerHTML.includes('rfig')) d.open = true; });
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' }); return;
+    }
     case 'rjump': {
       const el = $('#rc-' + v); if (!el) return;
       ui.rules.open = v; el.open = true; el.scrollIntoView({ block: 'start', behavior: 'smooth' }); return;
