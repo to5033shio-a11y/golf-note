@@ -409,6 +409,51 @@ table.sc [data-act]{cursor:pointer}
 .bars .fill{height:100%;background:var(--series);border-radius:0 4px 4px 0;min-width:2px}
 .bars .vl{text-align:right;font-variant-numeric:tabular-nums;color:var(--text)}
 .bars .vl span{color:var(--muted);font-size:11px;margin-left:3px}
+/* 高低差・天気 */
+.cinfo{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 12px;font-size:13px;margin-top:4px}
+.cinfo:empty{display:none}
+.cinfo b{font-size:15px}
+.cinfo small{font-size:11px;color:var(--muted)}
+.warr{display:inline-block;font-style:normal;font-weight:800;color:var(--series)}
+/* スイング動画 */
+.sw-how{font-size:13px;margin-top:10px}
+.sw-how summary{color:var(--accent);font-weight:700;cursor:pointer}
+.sw-how ul{margin:6px 0 0;padding-left:18px}
+.sw-list,.sw-pick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.sw-pick{grid-template-columns:repeat(4,1fr)}
+.sw-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--surface);text-align:left;min-width:0;font-size:13px}
+.sw-item img,.sw-item .noimg{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center}
+#swingview{position:fixed;inset:0;z-index:35;background:var(--bg);display:flex;flex-direction:column}
+#swingview[hidden]{display:none}
+.sw-cmp{padding:6px 12px;font-size:13px}
+.sw-stage{flex:1;min-height:180px;display:flex;gap:2px;background:#000;overflow:hidden}
+.sw-pane{flex:1;position:relative;min-width:0;overflow:hidden}
+.sw-pane video,.sw-pane svg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.sw-pane svg{touch-action:none;user-select:none;-webkit-user-select:none}
+.sw-ctl{background:var(--surface);padding:6px 12px 4px;border-top:1px solid var(--border)}
+.sw-sl{display:flex;align-items:center;gap:8px;font-size:12px;font-variant-numeric:tabular-nums}
+.sw-sl input{flex:1;min-width:0;height:28px;accent-color:var(--accent)}
+.sw-btns{display:flex;gap:6px;margin:2px 0 6px}
+.sw-btns button{flex:1;height:42px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);font-weight:700;font-size:14px}
+.sw-btns .pl{background:var(--accent);color:var(--accent-ink);font-size:18px}
+.sw-mk{display:flex;gap:6px}
+.sw-mk .chip{flex:1;padding:2px;color:var(--muted)}
+.sw-mk .chip.set{color:var(--accent);border-color:var(--accent)}
+.sw-mk .chip.on{color:var(--accent-ink)}
+.sw-mkset{display:flex;justify-content:space-between;align-items:center}
+.sw-mkset .danger-link{padding:4px}
+.sw-panel{background:var(--surface);padding:6px 12px calc(10px + env(safe-area-inset-bottom));max-height:34vh;overflow:auto;font-size:13px}
+.sw-panel p.sub{margin:8px 0 0}
+.sw-tabs{margin-bottom:8px}
+.sw-tools{display:flex;flex-wrap:wrap;gap:6px}
+.sw-ask{color:var(--accent);font-size:14px}
+.sw-tp{margin-top:8px}
+.sw-tp b{font-size:18px}
+table.sw-rep{margin-top:6px}
+table.ct.sw-rep th:nth-child(2){width:auto}
+.sw-say{margin:8px 0 0;padding-left:18px}
+.sw-say li{margin:3px 0}
+.sw-panel textarea{width:100%;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--text)}
 </style>
 </head>
 <body>
@@ -423,6 +468,7 @@ table.sc [data-act]{cursor:pointer}
 <div id="sheet" hidden></div>
 <div id="rfigpop" hidden></div>
 <div id="mapview" hidden></div>
+<div id="swingview" hidden></div>
 
 <nav class="tabs"><div class="in">
   <button data-act="tab" data-tab="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21V3l10 4-10 4"/><path d="M4 21h10"/></svg>ラウンド</button>
@@ -597,7 +643,7 @@ function render(){
   if (ui.tab === 'round') m.innerHTML = active() ? viewHole() : viewNew();
   else if (ui.tab === 'history') m.innerHTML = viewHistory();
   else if (ui.tab === 'settings') m.innerHTML = viewSettings();
-  else if (ui.tab === 'practice') m.innerHTML = viewPractice();
+  else if (ui.tab === 'practice') m.innerHTML = (db.practice.cur ? '' : practiceTabs()) + (ui.ptab === 'swing' && !db.practice.cur ? viewSwings() : viewPractice());
   else { m.innerHTML = viewStats(); drawTrend(); }
   const sh = $('#sheet');
   sh.innerHTML = ui.rules ? viewRules() : ui.roundEdit ? viewRoundEdit() : ui.detail ? viewDetail() : ui.holeInfo ? viewHoleInfo() : '';
@@ -1117,11 +1163,12 @@ function viewSettings(){
   <h2 class="sec">GPS</h2>
   <section class="card">
     <div class="row"><span>ラウンド中にGPSを使う</span><button class="chip ${db.settings.gps ? 'on' : ''}" data-act="gpstoggle">${db.settings.gps ? 'オン' : 'オフ'}</button></div>
-    <p class="hint">オンにすると、グリーンまでの距離を表示し、クラブをタップした場所を記録します（残り距離別の上がり打数の集計に使います）。ラウンド中だけ動かしますが、電池の減りは少し早くなります。</p>
+    <p class="hint">オンにすると、グリーンまでの距離・高低差・風を表示し、クラブをタップした場所を記録します（残り距離別の上がり打数の集計に使います）。ラウンド中だけ動かしますが、電池の減りは少し早くなります。</p>
     <div class="row"><span>次のティーで自動でホールを切り替える</span><button class="chip ${db.settings.autoNext ? 'on' : ''}" data-act="autonext">${db.settings.autoNext ? 'オン' : 'オフ'}</button></div>
     <p class="hint">ティーの位置を登録していないホールは、前回そのホールで1打目を打った場所を使います。初めてのゴルフ場では、2回目のラウンドから働きます。</p>
     <div class="row"><span>グリーンに着いたら自動でグリーンモード</span><button class="chip ${db.settings.autoGreen ? 'on' : ''}" data-act="autogreen">${db.settings.autoGreen ? 'オン' : 'オフ'}</button></div>
     <p class="hint">グリーン位置を登録してあるホールで、クラブを1本以上記録していて、パット数が未入力のときに切り替わります。入力画面の「⛳ グリーンモード」からいつでも開けます。</p>
+    <p class="hint">高低差：国土地理院の標高タイル（電波のある所で一度開くと、そのゴルフ場の分を保存します）。実質距離は1mの高低差を約1ヤードとした目安です。天気・風：<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> の予報（ゴルフ場のおおよその位置だけを送ります）。おすすめクラブは、ミスと罰打を除いて3回以上打ったクラブの平均飛距離から選びます。</p>
   </section>
   <h2 class="sec">マイバッグ <span class="sub">${db.bag.length}本</span></h2>
   <section class="card">
@@ -1676,6 +1723,7 @@ function practiceAdvice(){
   return { n: hs.length, items: items.slice(0, 3) };
 }
 
+const practiceTabs = () => `<div class="seg wide" style="margin-top:10px">${[['putt', 'パット練習'], ['swing', 'スイング動画']].map(([k, t]) => `<button class="chip ${(ui.ptab || 'putt') === k ? 'on' : ''}" data-act="ptab" data-v="${k}">${t}</button>`).join('')}</div>`;
 function viewPractice(){
   const P = db.practice;
   if (P.cur) return viewPracticeNow(P.cur);
@@ -2031,6 +2079,7 @@ function gpsUpdate(moved){
       const p = g && g[el.dataset.g];
       el.textContent = f && p ? fmtY(distY([f.lat, f.lng], p)) : '–';
     });
+    if (db.settings.gps){ demPreload(r.club); courseInfo(r, r.holes[ui.hole], g, f); }
     const a = $('#gpsacc');
     if (a) a.textContent = f ? `${g?.c ? 'ヤード ・ ' : ''}GPS精度 ±${Math.round(f.acc)}m${f.acc > 25 ? '（低め）' : ''}` : gps.err || '現在地を取得中…';
   }
@@ -2088,6 +2137,7 @@ function gpsCard(r, h){
   if (!g || !g.c)
     return `<div class="gps">
     <div class="sub">このホールのグリーン位置が未登録です。<b>電波がなくても</b>、グリーンの真ん中に立って下のボタンを押せば登録できます。打ったクラブと位置はこのまま記録されるので、あとで「履歴」から地図で照らし合わせることもできます。</div>
+    <div class="cinfo" id="wx"></div>
     ${hereRow(r, h)}
     <div class="gfoot"><span class="sub" id="gpsacc">現在地を取得中…</span>${mapBtn}</div>
   </div>`;
@@ -2096,6 +2146,8 @@ function gpsCard(r, h){
     ${hereRow(r, h)}
     <div class="gd">${['f','c','b'].filter(k => g[k]).map(k =>
       `<div class="gi ${k === 'c' ? 'main' : ''}"><div class="sub">${{ f:'手前', c:'中央', b:'奥' }[k]}</div><div class="y" data-g="${k}">–</div></div>`).join('')}</div>
+    <div class="cinfo" id="adj"></div>
+    <div class="cinfo" id="wx"></div>
     <div class="hzl" id="hzlist"></div>
     <div class="gfoot"><span class="sub" id="gpsacc">現在地を取得中…</span><button class="link" data-act="mapplay">地図で測る ›</button></div>
   </div>`;
@@ -2665,9 +2717,9 @@ function addClub(name){
 
 function finishRound(){
   const r = active(); if (!r) return;
-  const left = r.holes.filter(h => h.strokes == null).length;
+  const none = r.holes.filter(h => h.strokes == null), left = none.length;
   if (left === r.holes.length){ alert('まだ1ホールも入力されていません。'); return; }
-  if (left && !confirm(`未入力のホールが${left}ホールあります。このまま保存しますか？`)) return;
+  if (left && !confirm(`未入力のホールが${left}ホールあります。\n${none.map(h => shortLabel(nineNameOf(r, h), h.hn) + '番').join('、')}\n\nこのまま保存しますか？`)) return;
   r.done = true; db.activeId = null;
   // ラウンド中に直した Par をゴルフ場の登録にも反映する
   for (const h of r.holes){ const g = rawHole(r.club, h.nine, h.hn); if (g) g.par = h.par; }
@@ -2951,6 +3003,9 @@ document.addEventListener('click', e => {
     case 'tab': ui.tab = t.dataset.tab; ui.detail = null; ui.holeInfo = null; ui.roundEdit = null; ui.pdone = null; render(); scrollTo(0, 0); return;
     // パット練習
     case 'pplace': ui.pplace = v; render(); return;
+    case 'ptab': ui.ptab = v; render(); return;
+    case 'swadd': $('#swfile').click(); return;
+    case 'swopen': openSwing(v); return;
     case 'pstart': {
       db.practice.cur = { id: uid(), date: today(), place: ui.pplace, sets: [], log: [], memo: '' };
       const l = placeDrills(ui.pplace); if (!l.some(x => x.id === ui.pdrill)) ui.pdrill = l[0].id;
@@ -3252,6 +3307,615 @@ document.addEventListener('keydown', e => {
   if (e.target.id === 'clubName'){ addClub(e.target.value); save(); render(); }
   if (e.target.id === 'mapq') mapSearch();
 });
+
+/* ---------- 端末の中の保存場所（動画・標高。大きいので localStorage とは別） ---------- */
+const idb = {
+  p: null,
+  open(){
+    return this.p ??= new Promise((ok, ng) => {
+      const q = indexedDB.open('golfnote-files', 1);
+      q.onupgradeneeded = () => { const d = q.result; d.createObjectStore('vmeta', { keyPath: 'id' }); d.createObjectStore('vdata'); d.createObjectStore('dem'); };
+      q.onsuccess = () => ok(q.result);
+      q.onerror = () => { this.p = null; ng(q.error); };
+    });
+  },
+  async run(stores, mode, fn){
+    const d = await this.open();
+    return new Promise((ok, ng) => {
+      const tx = d.transaction(stores, mode), q = fn(tx);
+      tx.oncomplete = () => ok(q?.result); tx.onerror = tx.onabort = () => ng(tx.error);
+    });
+  },
+  get(s, k){ return this.run([s], 'readonly', tx => tx.objectStore(s).get(k)); },
+  all(s){ return this.run([s], 'readonly', tx => tx.objectStore(s).getAll()); },
+  put(s, v, k){ return this.run([s], 'readwrite', tx => k === undefined ? tx.objectStore(s).put(v) : tx.objectStore(s).put(v, k)); },
+};
+
+/* ---------- 高低差（国土地理院の標高タイル） ----------
+   約5m間隔（無い所は約10m間隔）の標高を、コース周辺の分だけ端末に保存する。一度読めば圏外でも使える */
+const dem = { mem: {}, wait: {} };
+const demXY = (p, z) => { const n = 2 ** z, r = p[0] * Math.PI / 180; return [(p[1] + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n]; };
+function demPick(p, z){
+  const [x, y] = demXY(p, z), a = dem.mem[`${z}/${Math.floor(x)}/${Math.floor(y)}`];
+  if (!a) return null;
+  const v = a[Math.floor(y % 1 * 256) * 256 + Math.floor(x % 1 * 256)];
+  return Number.isNaN(v) ? null : v;
+}
+const demAt = p => demPick(p, 15) ?? demPick(p, 14);
+function demTile(z, x, y){
+  const key = `${z}/${x}/${y}`;
+  return dem.wait[key] ??= (async () => {
+    let a = await idb.get('dem', key).catch(() => null);
+    if (!a){
+      const res = await fetch(`https://cyberjapandata.gsi.go.jp/xyz/${z === 15 ? 'dem5a_png' : 'dem_png'}/${key}.png`);
+      if (res.status === 404) return dem.mem[key] = null;
+      if (!res.ok) throw new Error('dem');
+      const bmp = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+      const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(bmp, 0, 0);
+      const d = cx.getImageData(0, 0, 256, 256).data; a = new Float32Array(65536);
+      for (let i = 0; i < 65536; i++){
+        const v = d[i * 4] * 65536 + d[i * 4 + 1] * 256 + d[i * 4 + 2];
+        a[i] = v === 8388608 || !d[i * 4 + 3] ? NaN : (v > 8388608 ? v - 16777216 : v) * 0.01;
+      }
+      idb.put('dem', a, key).catch(() => {});
+    }
+    return dem.mem[key] = a;
+  })().catch(e => { delete dem.wait[key]; return null; });   // 圏外なら、次の機会にもう一度読む
+}
+async function demLoad(p){
+  const [x, y] = demXY(p, 15); await demTile(15, Math.floor(x), Math.floor(y));
+  if (demPick(p, 15) == null){ const [a, b] = demXY(p, 14); await demTile(14, Math.floor(a), Math.floor(b)); }
+}
+// ゴルフ場の登録済みホールの分をまとめて読んでおく
+function demPreload(club){
+  const C = db.clubs[club]; if (!C || dem.club === club || !navigator.onLine) return;
+  dem.club = club;
+  const ps = C.nines.flatMap(n => n.holes.flatMap(H => [...Object.values(H.ts || {}), ...Object.values(H.gs || {}).map(g => g?.c)])).filter(Boolean);
+  Promise.all(ps.map(demLoad)).then(() => gpsUpdate(false));
+}
+
+/* ---------- 天気と風（Open-Meteo） ---------- */
+const wx = { key: null, t: 0, d: null, busy: false };
+const WX = c => c === 0 ? '☀️ 晴れ' : c <= 2 ? '🌤 晴れ' : c === 3 ? '☁️ くもり' : c <= 48 ? '🌫 霧' : c <= 57 ? '🌦 霧雨' : c <= 67 ? '🌧 雨' : c <= 77 ? '🌨 雪' : c <= 82 ? '🌧 にわか雨' : c <= 86 ? '🌨 雪' : '⛈ 雷雨';
+function wxLoad(p){
+  const key = p.map(v => v.toFixed(2)).join();       // 位置は約1km単位に丸めて問い合わせる
+  if (wx.busy || (wx.key === key && Date.now() - wx.t < 15 * 60e3) || Date.now() - (wx.fail || 0) < 60e3) return;
+  wx.busy = true;
+  const [la, lo] = key.split(',');
+  fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=precipitation_probability&wind_speed_unit=ms&timezone=Asia%2FTokyo&forecast_hours=4`)
+    .then(r => { if (!r.ok) throw new Error('wx'); return r.json(); })
+    .then(d => { Object.assign(wx, { key, t: Date.now(), d }); })
+    .catch(() => { wx.fail = Date.now(); })
+    .finally(() => { wx.busy = false; gpsUpdate(false); });
+}
+const WIND8 = ['向かい風', '右前からの風', '右からの風', '右後ろからの風', '追い風', '左後ろからの風', '左からの風', '左前からの風'];
+function wxHtml(head){
+  if (!wx.d || Date.now() - wx.t > 90 * 60e3) return '';
+  const c = wx.d.current, sp = c.wind_speed_10m, rain = Math.max(...wx.d.hourly.precipitation_probability.map(v => v ?? 0));
+  const rel = head == null ? null : (c.wind_direction_10m - head + 360) % 360;   // 風が吹いてくる向き − 打つ向き
+  const wind = sp < 1 ? 'ほぼ無風' : rel == null ? `${dirName(c.wind_direction_10m)}の風` : WIND8[Math.round(rel / 45) % 8];
+  return `<span>${WX(c.weather_code)} ${Math.round(c.temperature_2m)}℃</span><span>${rel != null && sp >= 1 ? `<i class="warr" style="transform:rotate(${rel + 180}deg)">↑</i> ` : ''}<b>${wind}</b>${sp >= 1 ? ` ${sp.toFixed(0)}m/s` : ''}</span>${rain >= 20 ? `<span>☂ ${rain}%</span>` : ''}`;
+}
+
+/* ---------- 実質距離とおすすめクラブ ---------- */
+// クラブごとの平均飛距離（ミス・罰打のショットを除く。3回以上打ったクラブだけ）
+function clubAvg(){
+  const rs = finished(), key = rs.map(r => r.id).join();
+  if (clubAvg.key === key) return clubAvg.v;
+  const o = {};
+  for (const r of rs) for (const h of r.holes){
+    const ds = shotDists(h, holeGeo(r, h)?.c);
+    h.clubs.forEach((c, k) => { if (ds[k] != null && !h.miss[k] && !h.pk[k]) (o[c] ??= []).push(ds[k]); });
+  }
+  clubAvg.key = key;
+  return clubAvg.v = Object.entries(o).filter(([, a]) => a.length >= 3).map(([c, a]) => ({ c, n: a.length, y: a.reduce((x, v) => x + v, 0) / a.length }));
+}
+function adjHtml(from, gc, fromTee){
+  const d = distY(from, gc), a = demAt(from), b = demAt(gc);
+  if (d > 700) return '';
+  const dh = a != null && b != null ? b - a : null, real = d + (dh ?? 0) * 1.0936;
+  const best = clubAvg().filter(x => db.bag.includes(x.c)).sort((x, y) => Math.abs(x.y - real) - Math.abs(y.y - real))[0];
+  const parts = [];
+  if (dh != null) parts.push(Math.abs(dh) < 1 ? '<span>高低差 ほぼなし</span>' : `<span>${dh > 0 ? '↗ 打ち上げ' : '↘ 打ち下ろし'} <b>${Math.abs(dh).toFixed(0)}m</b></span><span>実質 <b>${fmtY(real)}y</b></span>`);
+  if (best && Math.abs(best.y - real) <= 15) parts.push(`<span>おすすめ <b>${esc(best.c)}</b><small>（平均${Math.round(best.y)}y）</small></span>`);
+  return parts.length ? (fromTee ? '<span class="sub">ティーから</span>' : '') + parts.join('') : '';
+}
+// GPSカードの、高低差・おすすめ・天気の行を書き換える
+function courseInfo(r, h, g, f){
+  const tee = g?.c ? teeOf(r.club, h.nine, h.hn) : null, from = f ? [f.lat, f.lng] : tee, el = $('#adj'), w = $('#wx');
+  if (el){
+    if (from && g?.c){
+      for (const p of [from, g.c]) if (demAt(p) == null) demLoad(p).then(() => { if (demAt(p) != null && !courseInfo.busy){ courseInfo.busy = true; setTimeout(() => { courseInfo.busy = false; gpsUpdate(false); }, 50); } });
+      el.innerHTML = adjHtml(from, g.c, !f);
+    } else el.innerHTML = '';
+  }
+  if (w){
+    const at = g?.c || from;
+    if (at) wxLoad(at);
+    w.innerHTML = wxHtml(from && g?.c && distY(from, g.c) > 20 ? bearingDeg(from, g.c) : null);
+  }
+}
+
+/* ---------- スイング動画 ---------- */
+const VIEWS = { back: '後方', front: '正面' };
+const MARKS = { ad: 'アドレス', top: 'トップ', im: 'インパクト', fi: 'フィニッシュ' };
+const TOOLS = {
+  plane: ['プレーン', ['ボールの位置をタップ', '手元（グリップ）をタップ', '右肩の付け根をタップ（左打ちは左肩）']],
+  line: ['直線', ['線の始まりをタップ', '線の終わりをタップ']],
+  circle: ['円（頭）', ['円の中心をタップ', '円のふちをタップ']],
+  angle: ['角度', ['1つ目の端をタップ', '角の頂点をタップ', 'もう1つの端をタップ']],
+};
+let vids = null;                       // 動画の一覧（中身の動画は開いたときに読む）
+idb.all('vmeta').then(l => { vids = l || []; if (ui.tab === 'practice') render(); }).catch(() => { vids = []; });
+const vSort = () => vids.slice().sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
+const vSave = m => idb.put('vmeta', m).catch(() => {});
+const vName = m => `${fmtDate(m.date)} ${m.club ? esc(m.club) + ' ' : ''}${VIEWS[m.view]}`;
+const mb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + 'GB' : Math.max(1, Math.round(b / 1e6)) + 'MB';
+function tempo(m){
+  const { ad, top, im } = m.marks;
+  if (ad == null || top == null || im == null || !(ad < top && top < im)) return null;
+  return { back: top - ad, down: im - top, r: (top - ad) / (im - top) };
+}
+function viewSwings(){
+  const l = vids ? vSort() : [];
+  return `<h2 class="sec">スイング動画 ${l.length ? `<span class="sub">${l.length}本・${mb(l.reduce((a, m) => a + m.size, 0))}</span>` : ''}</h2>
+  <section class="card">
+    <button class="primary" style="margin-top:0" data-act="swadd" ${ui.swBusy ? 'disabled' : ''}>${ui.swBusy ? '保存しています…' : '＋ 動画を追加（撮影・選択）'}</button>
+    <input type="file" id="swfile" accept="video/*" hidden>
+    ${ui.swErr ? `<p class="warn" style="margin-top:10px">${esc(ui.swErr)}</p>` : ''}
+    <details class="sw-how"><summary>きれいに解析できる撮り方</summary><ul>
+      <li><b>後方</b>（スイングプレーンを見る）：ボールと目標を結ぶ線の後ろ側から、手元の高さで撮る。</li>
+      <li><b>正面</b>（頭や腰の左右の動きを見る）：体の正面から、ベルトの高さで撮る。</li>
+      <li>スマホは三脚などで固定し、頭の上からボールまで全身を入れる。毎回同じ場所から撮ると比べやすくなります。</li>
+      <li>スローモーションで撮ると、トップやインパクトのコマがはっきりします。1スイングずつ、10秒くらいに短くしておくと解析も早く終わります。</li></ul></details>
+  </section>
+  ${vids == null ? '<p class="empty">読み込み中…</p>' : !l.length ? '<div class="card"><p class="empty">まだ動画がありません。</p></div>' : `<div class="sw-list">${l.map(m => {
+    const tp = tempo(m);
+    return `<button class="sw-item" data-act="swopen" data-v="${m.id}">${m.thumb ? `<img src="${m.thumb}" alt="">` : '<span class="noimg">▶</span>'}
+      <b>${m.club ? esc(m.club) : 'クラブ未設定'}</b><span class="sub">${fmtDate(m.date)}・${VIEWS[m.view]}</span>${tp ? `<span class="tag">テンポ ${tp.r.toFixed(1)}：1</span>` : ''}</button>`; }).join('')}</div>`}
+  <p class="hint">動画はこのスマホの中だけに保存され、どこにも送信されません。「設定」のデータの書き出しにも含まれないので、大事な動画は写真アプリにも残しておいてください。</p>`;
+}
+function seekTo(v, t){
+  return new Promise(ok => {
+    if (Math.abs(v.currentTime - t) < 1e-4 && v.readyState >= 2 && !v.seeking) return ok();
+    const done = () => { clearTimeout(to); v.removeEventListener('seeked', done); ok(); }, to = setTimeout(done, 3000);
+    v.addEventListener('seeked', done); v.currentTime = t;
+  });
+}
+const once = (el, ev, ms) => new Promise((ok, ng) => { const to = setTimeout(() => ng(new Error(ev)), ms); el.addEventListener(ev, () => { clearTimeout(to); ok(); }, { once: true }); el.addEventListener('error', () => { clearTimeout(to); ng(new Error('video')); }, { once: true }); });
+const newVideo = url => { const v = document.createElement('video'); v.muted = v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto'; v.src = url; return v; };
+// 1秒あたりのコマ数を、ゆっくり少しだけ再生して調べる（分からなければ30）
+async function probeFps(v){
+  if (!v.requestVideoFrameCallback) return 30;
+  let last = null, min = 1;
+  const cb = (n, f) => { if (last != null && f.mediaTime > last) min = Math.min(min, f.mediaTime - last); last = f.mediaTime; if (on) v.requestVideoFrameCallback(cb); };
+  let on = true; v.requestVideoFrameCallback(cb); v.playbackRate = 0.25;
+  try { await v.play(); await new Promise(r => setTimeout(r, 900)); } catch(e){}
+  on = false; v.pause(); v.playbackRate = 1;
+  return min < 0.5 ? Math.min(240, Math.max(10, Math.round(1 / min))) : 30;
+}
+async function addSwing(file){
+  ui.swErr = null;
+  if (file.size > 500e6){ ui.swErr = `動画が大きすぎます（${mb(file.size)}）。スイングの前後だけに短く切ってから追加してください。`; render(); return; }
+  ui.swBusy = true; render();
+  const url = URL.createObjectURL(file), v = newVideo(url);
+  v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none'; document.body.append(v);
+  try {
+    if (v.readyState < 1) await once(v, 'loadedmetadata', 20000);
+    if (!isFinite(v.duration)){ await seekTo(v, 1e7); await new Promise(r => setTimeout(r, 50)); }
+    const dur = isFinite(v.duration) ? v.duration : v.currentTime, w = v.videoWidth, h = v.videoHeight;
+    if (!w || !dur) throw new Error('video');
+    await seekTo(v, 0); const fps = await probeFps(v); await seekTo(v, Math.min(0.1, dur / 2));
+    let thumb = null;
+    try { const cv = document.createElement('canvas'), k = 240 / Math.max(w, h); cv.width = w * k; cv.height = h * k; cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height); thumb = cv.toDataURL('image/jpeg', 0.7); } catch(e){}
+    const last = vSort()[0];
+    const m = { id: uid(), created: Date.now(), date: today(), club: last?.club || '', view: last?.view || 'back', memo: '', dur, w, h, fps, size: file.size, thumb, marks: {}, man: {}, draw: [], pose: null };
+    const buf = await file.arrayBuffer();
+    await idb.run(['vmeta', 'vdata'], 'readwrite', tx => { tx.objectStore('vdata').put({ buf, type: file.type }, m.id); tx.objectStore('vmeta').put(m); });
+    navigator.storage?.persist?.().catch(() => {});     // 空き容量が減っても消されにくくする
+    vids.push(m); ui.swBusy = false; render(); openSwing(m.id, 'info');
+  } catch(e){
+    console.warn(e);
+    ui.swErr = e?.name === 'QuotaExceededError' ? 'スマホの空き容量が足りないため保存できませんでした。' : 'この動画は読み込めませんでした。別の形式（MP4など）か、短く切った動画で試してください。';
+  } finally { v.remove(); URL.revokeObjectURL(url); ui.swBusy = false; render(); }
+}
+
+/* --- 再生・線引きの画面 --- */
+let sw = null;
+async function loadPane(id){
+  const m = vids.find(x => x.id === id), d = await idb.get('vdata', id);
+  if (!m || !d) throw new Error('nodata');
+  const url = URL.createObjectURL(new Blob([d.buf], { type: d.type || 'video/mp4' })), v = newVideo(url);
+  const el = document.createElement('div'); el.className = 'sw-pane';
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', `0 0 ${m.w} ${m.h}`);
+  el.append(v, svg);
+  const p = { m, url, v, svg, el, pts: [] };
+  swTouch(p);
+  return p;
+}
+const freePane = p => { if (!p) return; p.v.pause(); p.v.removeAttribute('src'); p.v.load(); URL.revokeObjectURL(p.url); p.el.remove(); };
+async function openSwing(id, tab = 'draw'){
+  const el = $('#swingview'); let a;
+  try { a = await loadPane(id); } catch(e){ alert('動画を開けませんでした。'); return; }
+  sw = { a, b: null, t: 0, rate: 0.25, play: false, tab, tool: null, mk: null, show: { bone: true, trail: true }, busy: null, last: '' };
+  el.hidden = false;
+  el.innerHTML = `<div class="mv-top"><button class="icon-btn" data-sw="close" aria-label="閉じる">✕</button><div class="mv-title" id="swtitle"></div><button class="secondary sw-cmp" data-sw="cmp"></button></div>
+    <div class="sw-stage" id="swstage"></div><div class="sw-ctl" id="swctl"></div><div class="sw-panel" id="swpanel"></div>`;
+  $('#swstage').append(a.el);
+  a.v.addEventListener('loadeddata', () => { if (sw && sw.t === 0) swSeek(a.m.marks.ad ?? 0.001); }, { once: true });
+  swUi(); requestAnimationFrame(swLoop);
+}
+function closeSwing(){
+  if (!sw) return;
+  freePane(sw.a); freePane(sw.b); sw = null;
+  const el = $('#swingview'); el.hidden = true; el.innerHTML = ''; render();
+}
+// 比べる動画の時刻：アドレス・トップ・インパクト・フィニッシュの印を合わせて進める
+function syncT(t){
+  const A = sw.a.m.marks, B = sw.b.m.marks, ks = Object.keys(MARKS).filter(k => A[k] != null && B[k] != null).sort((x, y) => A[x] - A[y]);
+  let r = t;
+  if (ks.length === 1) r = t - A[ks[0]] + B[ks[0]];
+  else if (ks.length > 1){
+    let i = ks.findIndex((k, n) => n > 0 && t <= A[k]); if (i < 1) i = ks.length - 1;
+    const p = ks[i - 1], q = ks[i], w = A[q] - A[p];
+    r = B[p] + (w > 0 ? (t - A[p]) / w : 0) * (B[q] - B[p]);
+  }
+  return Math.min(sw.b.m.dur - 0.01, Math.max(0, r));
+}
+function swSeek(t){
+  sw.t = Math.min(sw.a.m.dur - 0.001, Math.max(0, t));
+  if (!sw.a.v.seeking) sw.a.v.currentTime = sw.t;
+  if (sw.b && !sw.b.v.seeking) sw.b.v.currentTime = syncT(sw.t);
+}
+function swPlay(on){
+  if (on && sw.t >= sw.a.m.dur - 0.05) swSeek(0);
+  sw.play = on; sw.pt = performance.now();
+  if (!sw.b){ sw.a.v.playbackRate = sw.rate; if (on) sw.a.v.play().catch(() => { if (sw) sw.play = false; }); else { sw.a.v.pause(); sw.t = sw.a.v.currentTime; } }
+  swCtl();
+}
+function swLoop(now){
+  if (!sw) return;
+  if (sw.play){
+    if (sw.b){
+      const t = sw.t + (now - sw.pt) / 1000 * sw.rate; sw.pt = now; swSeek(t);
+      if (sw.t >= sw.a.m.dur - 0.01) swPlay(false);
+    } else { sw.t = sw.a.v.currentTime; if (sw.a.v.ended || sw.t >= sw.a.m.dur - 0.01) swPlay(false); }
+  } else if (!sw.busy){       // 指で動かしている間に間に合わなかった分を追いかける
+    if (!sw.a.v.seeking && Math.abs(sw.a.v.currentTime - sw.t) > 0.004) sw.a.v.currentTime = sw.t;
+    if (sw.b && !sw.b.v.seeking && Math.abs(sw.b.v.currentTime - syncT(sw.t)) > 0.004) sw.b.v.currentTime = syncT(sw.t);
+  }
+  const key = [sw.a.v.currentTime, sw.b?.v.currentTime, sw.a.svg.clientWidth, sw.a.svg.clientHeight].join();
+  if (key !== sw.last){
+    sw.last = key; swDraw();
+    const s = $('#swsl'); if (s && document.activeElement !== s || sw.play) if (s) s.value = sw.t;
+    const l = $('#swt'); if (l) l.textContent = `${sw.t.toFixed(2)}秒`;
+  }
+  requestAnimationFrame(swLoop);
+}
+const f1 = v => v.toFixed(1);
+function shapeSvg(s, w, h, u, edit){
+  const P = s.p.map(p => [p[0] * w, p[1] * h]), W = 2.5 * u;
+  const ln = (a, b, c, x = '') => `<line x1="${f1(a[0])}" y1="${f1(a[1])}" x2="${f1(b[0])}" y2="${f1(b[1])}" stroke="${c}" stroke-width="${f1(W)}" stroke-linecap="round" ${x}/>`;
+  const tx = (p, t, c) => `<text x="${f1(Math.min(w - 90 * u, Math.max(4 * u, p[0])))}" y="${f1(Math.min(h - 6 * u, Math.max(16 * u, p[1])))}" font-size="${f1(13 * u)}" font-weight="700" fill="${c}" stroke="#000" stroke-width="${f1(3 * u)}" paint-order="stroke">${t}</text>`;
+  const deg = (a, b) => Math.round(Math.atan2(Math.abs(b[1] - a[1]), Math.abs(b[0] - a[0])) * 180 / Math.PI);
+  let o = '';
+  if (s.k === 'plane'){
+    const far = p => { const d = Math.hypot(p[0] - P[0][0], p[1] - P[0][1]) || 1, k = 2 * (w + h) / d; return [P[0][0] + (p[0] - P[0][0]) * k, P[0][1] + (p[1] - P[0][1]) * k]; };
+    if (P[2]) o += `<polygon points="${[P[0], far(P[1]), far(P[2])].map(p => p.map(f1).join()).join(' ')}" fill="#ffd84d" opacity=".16"/>`;
+    if (P[1]) o += ln(P[0], far(P[1]), '#ffd84d') + tx([P[1][0] + 12 * u, P[1][1] + 18 * u], `シャフト ${deg(P[0], P[1])}°`, '#ffd84d');
+    if (P[2]) o += ln(P[0], far(P[2]), '#58d0ff') + tx([P[2][0] + 12 * u, P[2][1] - 10 * u], `肩 ${deg(P[0], P[2])}°`, '#58d0ff');
+  } else if (s.k === 'line'){ if (P[1]) o += ln(P[0], P[1], '#ff6b6b'); }
+  else if (s.k === 'circle'){ if (P[1]) o += `<circle cx="${f1(P[0][0])}" cy="${f1(P[0][1])}" r="${f1(Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]))}" fill="none" stroke="#ff9f43" stroke-width="${f1(W)}"/>`; }
+  else if (s.k === 'angle'){
+    if (P[1]) o += ln(P[0], P[1], '#7dff9b');
+    if (P[2]){ const a = Math.atan2(P[0][1] - P[1][1], P[0][0] - P[1][0]) - Math.atan2(P[2][1] - P[1][1], P[2][0] - P[1][0]); let d = Math.abs(a * 180 / Math.PI) % 360; if (d > 180) d = 360 - d;
+      o += ln(P[1], P[2], '#7dff9b') + tx([P[1][0] + 12 * u, P[1][1]], Math.round(d) + '°', '#7dff9b'); }
+  }
+  if (edit) o += P.map(p => `<circle cx="${f1(p[0])}" cy="${f1(p[1])}" r="${f1(9 * u)}" fill="rgba(0,0,0,.25)" stroke="#fff" stroke-width="${f1(2 * u)}"/><circle cx="${f1(p[0])}" cy="${f1(p[1])}" r="${f1(1.5 * u)}" fill="#fff"/>`).join('');
+  return o;
+}
+function swDraw(){
+  for (const p of [sw.a, sw.b]) if (p){
+    const { m, svg } = p, u = 1 / (svg.getScreenCTM()?.a || 1); p.u = u;
+    svg.innerHTML = poseSvg(m, p.v.currentTime, u) + m.draw.map(s => shapeSvg(s, m.w, m.h, u, sw.tab === 'draw' && !sw.tool)).join('')
+      + (p.pts.length ? shapeSvg({ k: sw.tool, p: p.pts }, m.w, m.h, u, true) : '');
+  }
+}
+// 画面に触れたとき：道具を選んでいれば点を打つ（押したまま動かして微調整）、選んでいなければ点をつまんで動かす
+function swTouch(p){
+  let drag = null;
+  const at = e => { const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(p.svg.getScreenCTM().inverse()); return [Math.min(1, Math.max(0, q.x / p.m.w)), Math.min(1, Math.max(0, q.y / p.m.h))]; };
+  p.svg.addEventListener('pointerdown', e => {
+    if (!sw || sw.busy || sw.tab !== 'draw') return;
+    e.preventDefault(); if (sw.play) swPlay(false);
+    const q = at(e);
+    if (sw.tool){
+      const o = p === sw.a ? sw.b : sw.a; if (o) o.pts = [];
+      p.pts.push(q); drag = { pts: p.pts, i: p.pts.length - 1 };
+    } else {
+      let best = 30 * p.u;
+      for (const s of p.m.draw) s.p.forEach((c, i) => { const d = Math.hypot((c[0] - q[0]) * p.m.w, (c[1] - q[1]) * p.m.h); if (d < best){ best = d; drag = { pts: s.p, i }; } });
+    }
+    if (drag) try { p.svg.setPointerCapture(e.pointerId); } catch(x){}
+    swDraw();
+  });
+  p.svg.addEventListener('pointermove', e => { if (drag){ drag.pts[drag.i] = at(e); swDraw(); } });
+  const up = () => {
+    if (!drag) return; drag = null;
+    if (sw.tool && p.pts.length === TOOLS[sw.tool][1].length){ p.m.draw.push({ k: sw.tool, p: p.pts }); p.pts = []; sw.tool = null; }
+    if (!p.pts.length) vSave(p.m);
+    swPanel(); swDraw();
+  };
+  p.svg.addEventListener('pointerup', up); p.svg.addEventListener('pointercancel', up);
+}
+function swUi(){
+  $('#swtitle').innerHTML = `<div class="course">${vName(sw.a.m)}</div>${sw.b ? `<div class="sub">右：${vName(sw.b.m)}</div>` : ''}`;
+  $('.sw-cmp').textContent = sw.b ? '比較をやめる' : '比べる';
+  swCtl(); swPanel(); sw.last = '';
+}
+function swCtl(){
+  const m = sw.a.m, mk = sw.mk;
+  $('#swctl').innerHTML = `<div class="sw-sl"><input type="range" id="swsl" min="0" max="${m.dur}" step="0.001" value="${sw.t}" aria-label="再生位置"><span id="swt">${sw.t.toFixed(2)}秒</span></div>
+    <div class="sw-btns"><button data-sw="step" data-v="-1" aria-label="1コマ戻す">◀ コマ</button><button class="pl" data-sw="play" aria-label="${sw.play ? '停止' : '再生'}">${sw.play ? '⏸' : '▶'}</button><button data-sw="step" data-v="1" aria-label="1コマ進める">コマ ▶</button>
+      <button data-sw="rate" class="rt">${{ 1: '等速', 0.5: '1/2', 0.25: '1/4', 0.1: '1/10' }[sw.rate]}</button></div>
+    <div class="sw-mk">${Object.entries(MARKS).map(([k, t]) => `<button class="chip xs ${m.marks[k] != null ? 'set' : ''} ${mk === k ? 'on' : ''}" data-sw="mark" data-v="${k}">${t}</button>`).join('')}</div>
+    ${mk ? `<div class="sw-mkset"><button class="link sm" data-sw="markset">いまのコマを「${MARKS[mk]}」にする</button>${m.marks[mk] != null ? '<button class="danger-link sm" data-sw="markdel">印を消す</button>' : ''}</div>` : ''}`;
+}
+function swPanel(){
+  const m = sw.a.m, el = $('#swpanel');
+  const tabs = `<div class="seg wide sw-tabs">${[['draw', '線を引く'], ['pose', '解析'], ['info', '情報・メモ']].map(([k, t]) => `<button class="chip sm ${sw.tab === k ? 'on' : ''}" data-sw="tab" data-v="${k}">${t}</button>`).join('')}</div>`;
+  let b = '';
+  if (sw.pick){
+    const l = vSort().filter(x => x.id !== m.id).sort((x, y) => (y.view === m.view) - (x.view === m.view));
+    el.innerHTML = `<div class="row"><b>どの動画と比べますか？</b><button class="link" data-sw="pickoff">やめる</button></div>
+      ${l.length ? `<div class="sw-pick">${l.map(x => `<button class="sw-item" data-sw="pick" data-v="${x.id}">${x.thumb ? `<img src="${x.thumb}" alt="">` : ''}<span class="sub">${vName(x)}</span></button>`).join('')}</div>` : '<p class="sub">比べる動画がまだありません。もう1本追加してください。</p>'}`;
+    return;
+  }
+  if (sw.tab === 'draw'){
+    const n = (sw.a.pts.length || sw.b?.pts.length || 0);
+    b = `<div class="sw-tools">${Object.entries(TOOLS).map(([k, t]) => `<button class="chip xs ${sw.tool === k ? 'on' : ''}" data-sw="tool" data-v="${k}">${t[0]}</button>`).join('')}
+      <button class="chip xs" data-sw="undo">↩ 1つ消す</button><button class="chip xs" data-sw="clear">全部消す</button></div>
+      <p class="sub">${sw.tool ? `<b class="sw-ask">${n + 1}. ${TOOLS[sw.tool][1][n]}</b>（押したまま動かすと微調整できます）` : m.draw.length || sw.b?.m.draw.length ? '白い丸を動かすと直せます。線は動画と一緒に保存されます。' : 'アドレスのコマで止めて「プレーン」を選ぶと、スイングプレーンの線が引けます。後方からの動画で使います。'}</p>
+      ${m.draw.some(s => s.k === 'plane') ? '<p class="sub">黄色＝アドレスのシャフトの線、水色＝ボールと肩を結ぶ線。ダウンスイングでクラブがこの2本の間を通るのが目安です。水色より上なら外から（こすり・引っかけの原因）、黄色より下なら内から下りすぎです。</p>' : ''}`;
+  } else if (sw.tab === 'pose') b = [sw.a, sw.b].filter(Boolean).map((p, i) => posePanel(p, i)).join('');
+  else {
+    const clubs = db.bag.filter(c => !isPutter(c));
+    b = `<div class="row"><span class="lbl">撮った向き</span><div class="seg">${Object.entries(VIEWS).map(([k, t]) => `<button class="chip xs ${m.view === k ? 'on' : ''}" data-sw="view" data-v="${k}">${t}</button>`).join('')}</div></div>
+      <div class="lbl">クラブ</div><div class="sw-tools">${clubs.map(c => `<button class="chip xs ${m.club === c ? 'on' : ''}" data-sw="club" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+      <label class="field" style="margin-top:10px"><span>日付</span><input type="date" id="sw-date" value="${m.date}"></label>
+      <label class="field"><span>メモ</span><textarea id="sw-memo" rows="2" placeholder="気をつけたこと、球の飛び方など">${esc(m.memo)}</textarea></label>
+      <div class="row"><span class="sub">${m.dur.toFixed(1)}秒・${m.fps}コマ/秒・${mb(m.size)}</span><button class="danger-link" data-sw="del">この動画を削除</button></div>`;
+  }
+  el.innerHTML = tabs + b;
+}
+
+/* --- 体の動きの解析（MediaPipe。動画は端末の中だけで処理する） --- */
+const PI = [0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28], PX = Object.fromEntries(PI.map((v, i) => [v, i]));
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
+let poseP = null;
+function poseLoad(){
+  return poseP ??= (async () => {
+    const base = 'https://unpkg.com/@mediapipe/tasks-vision@0.10.14', M = await import(base + '/vision_bundle.mjs');
+    const fs = await M.FilesetResolver.forVisionTasks(base + '/wasm');
+    return M.PoseLandmarker.createFromOptions(fs, { runningMode: 'IMAGE', numPoses: 1,
+      baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task', delegate: 'CPU' } });
+  })().catch(e => { poseP = null; throw e; });
+}
+const mid = (s, a, b) => { const p = s.p[PX[a]], q = s.p[PX[b]]; return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; };
+const hand = s => { const a = s.p[PX[15]], b = s.p[PX[16]], w = a[2] + b[2] || 1; return [(a[0] * a[2] + b[0] * b[2]) / w, (a[1] * a[2] + b[1] * b[2]) / w]; };
+const med = a => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
+// c：人のいる範囲（0〜1）。小さく映っていても見つけやすいように、そこだけ切り抜いて調べる
+async function poseScan(p, ts, say, c = { x: 0, y: 0, w: 1, h: 1 }){
+  const L = await poseLoad(), { v, m } = p, cw = m.w * c.w, ch = m.h * c.h, k = Math.min(2, 720 / Math.max(cw, ch)), cv = document.createElement('canvas'), out = [];
+  cv.width = Math.round(cw * k); cv.height = Math.round(ch * k); const cx = cv.getContext('2d', { willReadFrequently: true });
+  for (let i = 0; i < ts.length; i++){
+    if (!sw || sw.busy !== p) throw new Error('stop');
+    await seekTo(v, ts[i]); cx.drawImage(v, m.w * c.x, m.h * c.y, cw, ch, 0, 0, cv.width, cv.height);
+    const l = L.detect(cv).landmarks[0];
+    if (l) out.push({ t: ts[i], p: PI.map(n => [c.x + l[n].x * c.w, c.y + l[n].y * c.h, l[n].visibility ?? 1]) });
+    say((i + 1) / ts.length);
+    if (i % 3 === 0) await new Promise(r => setTimeout(r));
+  }
+  return out;
+}
+// 人のいる範囲（腕やクラブを上げる分の余裕を付ける）
+function bodyBox(S, m){
+  const c = S.map(s => mid(s, 23, 24)), cx = med(c.map(p => p[0])), cy = med(c.map(p => p[1]));
+  const H = med(S.map(s => Math.abs(mid(s, 27, 28)[1] - s.p[0][1]))) * m.h, r = Math.max(H * 0.95, 60);
+  const x0 = Math.max(0, cx - r / m.w), x1 = Math.min(1, cx + r / m.w), y0 = Math.max(0, cy - r / m.h), y1 = Math.min(1, cy + r / m.h);
+  return x1 - x0 > 0.05 && y1 - y0 > 0.05 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : undefined;
+}
+// 1コマだけ大きく外れた点を、前後のコマの真ん中の値でならす
+const smooth = S => S.map((s, i) => i && i < S.length - 1 ? { t: s.t, p: s.p.map((q, n) => [0, 1].map(c => med([S[i - 1].p[n][c], q[c], S[i + 1].p[n][c]])).concat(q[2])) } : s);
+// 手の高さの変化から、アドレス・トップ・インパクト・フィニッシュを探す（スローでも等速でも使えるよう、動いた大きさで判断する）
+function findSwing(S, m){
+  if (S.length < 6) return null;
+  const H = med(S.map(s => Math.abs(mid(s, 27, 28)[1] - s.p[0][1]))) || 1, raw = S.map(s => hand(s)[1] / H);
+  const y = raw.map((v, i) => med(raw.slice(Math.max(0, i - 1), i + 2)));       // 下ほど大きい
+  const runs = []; let lo = 0;
+  for (let i = 0; i < y.length; i++){
+    if (y[i] <= y[lo]){ lo = i; continue; }
+    let hi = i, j = i;                               // 手が下りていく区間を、少しの揺れは無視してたどる
+    while (j < y.length && y[j] > y[hi] - 0.04){ if (y[j] > y[hi]) hi = j; j++; }
+    if (y[hi] - y[lo] > 0.25){
+      const after = Math.min(...y.slice(hi, hi + Math.max(4, (hi - lo) * 4)));
+      runs.push({ i: lo, j: hi, sp: (y[hi] - y[lo]) / (S[hi].t - S[lo].t) * (y[hi] - after > 0.15 ? 1 : 0.2) });
+    }
+    i = Math.max(i, hi); lo = i;
+  }
+  if (!runs.length) return null;
+  const { i, j } = runs.sort((a, b) => b.sp - a.sp)[0];
+  let a = i, mx = y[i]; for (let k = i; k >= 0; k--){ if (y[k] > mx) mx = y[k]; else if (y[k] < mx - 0.12 && mx > y[i] + 0.2) break; a = k; }
+  let ad = i; for (let k = i; k >= a; k--) if (y[k] >= mx - 0.04){ ad = k; break; }
+  // 手がまだ横に動いているうちは前へ戻り、止まっている最後のコマをアドレスにする
+  const gap = Math.max(1e-3, (S[i].t - S[ad].t) * 0.12), P = S.map(s => { const h = hand(s); return [h[0] * m.w / (H * m.h), h[1] / H]; });
+  const stop = Math.max(a, Math.round(ad - (i - ad) * 0.6));      // 映像のちらつきで戻りすぎないように
+  while (ad > stop){
+    let q = ad; while (q > a && S[ad].t - S[q].t < gap) q--;
+    if (Math.hypot(P[ad][0] - P[q][0], P[ad][1] - P[q][1]) < 0.012) break;
+    ad--;
+  }
+  let mn = y[j], fi = j; for (let k = j; k < y.length && y[k] < mn + 0.12; k++) mn = Math.min(mn, y[k]);
+  for (let k = j; k < y.length; k++) if (y[k] <= mn + 0.03){ fi = k; break; }
+  // 手がインパクトと同じくらい下がっているコマが無ければ、アドレスは映っていない
+  return { ad: y[ad] > y[j] - 0.18 && ad < i ? S[ad].t : null, top: S[i].t, im: S[j].t, fi: S[fi].t, from: S[ad].t };
+}
+async function swAnalyze(p){
+  const { m } = p; swPlay(false); sw.busy = p; sw.prog = '準備しています…（初回は解析の部品を読み込みます）'; swPanel();
+  const say = (a, b) => r => { sw.prog = `解析しています… ${Math.round((a + (b - a) * r) * 100)}%`; const e = $('#swprog'); if (e) e.textContent = sw.prog; };
+  const back = sw.t;
+  try {
+    const M = m.marks, man = m.man, fixed = man.ad && man.fi && M.fi > M.ad;
+    let f = fixed ? { from: M.ad, fi: M.fi } : null, box;
+    if (!f){
+      const n = Math.min(120, Math.max(20, Math.ceil(m.dur * 12)));
+      const C = await poseScan(p, Array.from({ length: n }, (_, i) => i * (m.dur - 0.02) / (n - 1)), say(0, .5));
+      if (C.length < 6 || !(f = findSwing(smooth(C), m))) throw new Error('noswing');
+      box = bodyBox(C.filter(x => x.t >= f.from && x.t <= f.fi), m);
+    }
+    const pad = (f.fi - f.from) * 0.08, s = Math.max(0, f.from - pad * 2), e = Math.min(m.dur - 0.01, f.fi + pad);
+    const n = Math.max(12, Math.min(110, Math.ceil((e - s) * m.fps)));
+    const S = smooth(await poseScan(p, Array.from({ length: n }, (_, i) => s + i * (e - s) / (n - 1)), say(fixed ? 0 : .5, 1), box));
+    if (S.length < 6) throw new Error('noswing');
+    const g = findSwing(S, m) || f;
+    for (const k of Object.keys(MARKS)) if (!man[k]){ if (g[k] != null) M[k] = g[k]; else delete M[k]; }
+    m.pose = S.map(x => ({ t: x.t, p: x.p.map(q => q.map(v => Math.round(v * 1e4) / 1e4)) }));
+    vSave(m); sw.err = null;
+  } catch(e){
+    if (!sw) return;
+    if (e.message !== 'stop') console.warn(e);
+    sw.err = e.message === 'stop' ? null : e.message === 'noswing' ? 'スイングを見つけられませんでした。人が小さすぎるか、全身が映っていないと見つけられません。それ以外のときは、「アドレス」と「フィニッシュ」の印を付けてからもう一度押してください。'
+      : '解析の部品を読み込めませんでした。初回だけは電波のある場所で行ってください。';
+  }
+  if (!sw) return;
+  sw.busy = null; swSeek(m.marks.top ?? back); swUi();
+}
+function poseAt(m, t){
+  const S = m.pose; if (!S?.length) return null;
+  let i = S.findIndex(s => s.t >= t); if (i < 0) i = S.length - 1;
+  const b = S[i], a = S[Math.max(0, i - 1)];
+  if (t < S[0].t - 0.1 || t > b.t + 0.1) return null;
+  const k = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : 0;
+  return { t, p: b.p.map((q, n) => q.map((v, c) => a.p[n][c] + (v - a.p[n][c]) * k)) };
+}
+function poseSvg(m, t, u){
+  if (!m.pose || !sw) return '';
+  const X = p => `${f1(p[0] * m.w)},${f1(p[1] * m.h)}`; let o = '';
+  if (sw.show.trail){
+    const { top, ad, im } = m.marks, seg = (a, b, c) => { const l = m.pose.filter(s => s.t >= a && s.t <= b); return l.length > 1 ? `<polyline points="${l.map(s => X(hand(s))).join(' ')}" fill="none" stroke="${c}" stroke-width="${f1(3 * u)}" stroke-linejoin="round" stroke-linecap="round" opacity=".9"/>` : ''; };
+    if (top != null) o += seg(ad ?? 0, top, '#58a6ff') + seg(top, im ?? m.dur, '#ff7a45');
+  }
+  const s = sw.show.bone && poseAt(m, t);
+  if (s){
+    const Q = n => s.p[PX[n]];
+    o += BONES.map(([a, b]) => { const p = Q(a), q = Q(b); return `<line x1="${f1(p[0] * m.w)}" y1="${f1(p[1] * m.h)}" x2="${f1(q[0] * m.w)}" y2="${f1(q[1] * m.h)}" stroke="#fff" stroke-width="${f1(2 * u)}" opacity="${Math.min(p[2], q[2]) > .5 ? .9 : .35}"/>`; }).join('');
+    const hd = headOf(s); o += `<circle cx="${f1(hd[0] * m.w)}" cy="${f1(hd[1] * m.h)}" r="${f1(4 * u)}" fill="#fff"/>`;
+  }
+  return o;
+}
+const headOf = s => [0, 7, 8].reduce((a, n) => [a[0] + s.p[PX[n]][0] / 3, a[1] + s.p[PX[n]][1] / 3], [0, 0]);
+// 印を付けたコマどうしを比べて、頭・腰・前傾の変化を出す
+function poseReport(m){
+  const at = k => m.marks[k] != null ? poseAt(m, m.marks[k]) : null, A = at('ad'), T = at('top'), I = at('im');
+  if (!A || !T || !I) return null;
+  const px = p => [p[0] * m.w, p[1] * m.h], len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const sh = s => px(mid(s, 11, 12)), hp = s => px(mid(s, 23, 24)), hd = s => px(headOf(s)), front = m.view === 'front';
+  const leg = s => [[23, 25, 27], [24, 26, 28]].reduce((a, [x, y, z]) => { const q = n => px(s.p[PX[n]]); return a + (len(q(x), q(y)) + len(q(y), q(z))) / 2; }, 0);
+  // 腰から肩＋脚の長さは身長の約78%。正面からは前傾の分だけ上体が短く映るので補正する
+  const cm = (db.settings.height || 170) * 0.78 / (len(sh(A), hp(A)) / (front ? 0.82 : 1) + leg(A));
+  const d = (f, s, i) => (f(s)[i] - f(A)[i]) * cm;
+  const rows = [], say = []; let odd = false;
+  const no = '<span class="sub">測れず</span>', bad = v => Math.abs(v) > 35 && (odd = true);      // ありえない大きさは、検出の失敗とみなす
+  const dir = (v, plus, minus) => bad(v) ? no : Math.abs(v) < 1.5 ? 'ほぼ動かず' : `${v > 0 ? plus : minus}へ${Math.abs(v).toFixed(0)}cm`;
+  if (front){
+    const back = Math.sign(hand(T)[0] - mid(A, 23, 24)[0]) || 1;      // 目標と反対の向き（トップで手がある側）
+    const hx = [T, I].map(s => d(hd, s, 0) * back), wx2 = [T, I].map(s => d(hp, s, 0) * back);
+    rows.push(['頭の左右', ...hx.map(v => dir(v, '後ろ', '目標側'))], ['腰の左右', ...wx2.map(v => dir(v, '後ろ', '目標側'))]);
+    if (hx[0] > 8) say.push('バックスイングで頭が後ろへ大きく動いています。軸が右にずれると、ダフリやトップが出やすくなります。');
+    if (hx[1] < -5) say.push('インパクトで頭が目標側へ突っ込んでいます。頭をボールの後ろに残す意識を持つと、当たりが安定しやすくなります。');
+    if (wx2[0] > 8) say.push('バックスイングで腰が後ろへ流れています（スウェイ）。右足の内側で受け止める意識が目安です。');
+  } else {
+    const bend = s => { const a = sh(s), b = hp(s); return Math.atan2(Math.abs(a[0] - b[0]), b[1] - a[1]) * 180 / Math.PI; };
+    const b0 = bend(A), b = [T, I].map(s => bend(s) - b0), ball = Math.sign(hand(A)[0] - mid(A, 23, 24)[0]) || 1, hx = [T, I].map(s => d(hp, s, 0) * ball);
+    rows.push([`前傾の角度<br><span class="sub">アドレス ${Math.round(b0)}°</span>`, ...b.map(v => bad(v) ? no : Math.abs(v) < 3 ? 'ほぼ同じ' : `${Math.abs(v).toFixed(0)}°${v < 0 ? '起きた' : '深くなった'}`)], ['腰の前後', ...hx.map(v => dir(v, 'ボール側', 'お尻側'))]);
+    if (b[1] < -8) say.push('インパクトで上体が起き上がっています。こすり・トップの原因になりやすい動きです。');
+    if (hx[1] > 6) say.push('インパクトで腰がボール側へ出ています。手元の通り道がなくなり、引っかけやこすりにつながりやすい動きです。');
+  }
+  const hy = [T, I].map(s => -d(hd, s, 1));
+  rows.splice(1, 0, ['頭の上下', ...hy.map(v => bad(v) ? no : Math.abs(v) < 1.5 ? 'ほぼ動かず' : `${Math.abs(v).toFixed(0)}cm${v > 0 ? '上' : '下'}`)]);
+  if (hy[1] > 5) say.push('インパクトで頭が高くなっています。伸び上がりはトップの原因になりやすいです。');
+  if (hy[0] < -7) say.push('バックスイングで頭が沈んでいます。ダフリが出るときは、頭の高さを保つ意識を。');
+  const tp = tempo(m);
+  if (tp && (tp.r < 1 || tp.r > 7)) odd = true;
+  if (odd) return { rows, say: ['うまく測れていないところがあります。アドレス・トップ・インパクトの印が合っているか、全身が映っているかを確かめてください。'], tp };
+  if (tp && tp.r < 1.8) say.push('バックスイングが速めです。もう少しゆっくり上げると、テンポが整いやすくなります。');
+  return { rows, say, tp };
+}
+function posePanel(p, i){
+  const { m } = p, busy = sw.busy === p, rep = m.pose && !busy ? poseReport(m) : null, tp = busy ? null : tempo(m), side = i ? 'b' : 'a';
+  return `${sw.b ? `<h3 style="margin:10px 0 4px">${i ? '右' : '左'}：${vName(m)}</h3>` : ''}
+    ${busy ? `<div class="row"><span id="swprog" class="sub">${sw.prog}</span><button class="link" data-sw="stop">やめる</button></div>`
+      : `<div class="sw-tools"><button class="chip xs" data-sw="ana" data-v="${side}" ${sw.busy ? 'disabled' : ''}>${m.pose ? 'もう一度解析する' : '体の動きを解析する'}</button>
+        ${m.pose && !i ? `<button class="chip xs ${sw.show.bone ? 'on' : ''}" data-sw="show" data-v="bone">骨格</button><button class="chip xs ${sw.show.trail ? 'on' : ''}" data-sw="show" data-v="trail">手の軌道</button>` : ''}</div>`}
+    ${sw.err && !busy && !i ? `<p class="warn" style="margin-top:8px">${sw.err}</p>` : ''}
+    ${tp ? `<div class="sw-tp">テンポ <b>${tp.r.toFixed(1)}：1</b> <span class="sub">上げ${tp.back.toFixed(2)}秒・下ろし${tp.down.toFixed(2)}秒（動画の時間）。3：1くらいが目安</span></div>` : ''}
+    ${rep ? `<table class="ct sw-rep"><tr><th>アドレスと比べて</th><th>トップ</th><th>インパクト</th></tr>${rep.rows.map(r => `<tr><td class="nm">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>
+      ${rep.say.length ? `<ul class="sw-say">${rep.say.map(x => `<li>${x}</li>`).join('')}</ul>` : '<p class="sub">大きく気になる動きはありませんでした。</p>'}
+      ${i ? '' : `<p class="sub">青＝上げるときの手の通り道、オレンジ＝下ろすとき。cmは身長<button class="link sm" data-sw="height">${db.settings.height || 170}cm</button>から計算したおおよその値です。自動で付けた印がずれていたら、上の「トップ」などを押して直すと計算し直します。クラブの動きは自動では追えないので、プレーンの線と見比べてください。</p>`}`
+      : m.pose ? '<p class="warn" style="margin-top:8px">アドレス・トップ・インパクトのうち、見つからなかったものがあるので、頭や腰の動きは計算していません。映っていれば、上の印を付けると結果が出ます。次からは、構えてから振り終わるまでを入れて撮ってください。</p>' : busy || i ? '' : `<p class="sub">骨格と手の通り道を動画に重ね、頭・腰・前傾の動きとテンポを出します。向きは「${VIEWS[m.view]}」として解析します（情報・メモで変更）。解析はスマホの中で行い、動画は送信しません。初回だけ部品（約20MB）を読み込むので、Wi-Fiがおすすめです。</p>`}`;
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-sw]'); if (!t || !sw || t.disabled) return;
+  const a = t.dataset.sw, v = t.dataset.v, m = sw.a.m;
+  if (a === 'close'){ closeSwing(); return; }
+  if (a === 'stop'){ sw.busy = 'stop'; return; }
+  if (sw.busy) return;
+  switch (a){
+    case 'play': swPlay(!sw.play); return;
+    case 'step': if (sw.play) swPlay(false); swSeek((Math.round(sw.t * m.fps) + +v) / m.fps + 0.0005); return;
+    case 'rate': { const l = [1, 0.5, 0.25, 0.1]; sw.rate = l[(l.indexOf(sw.rate) + 1) % 4]; sw.a.v.playbackRate = sw.rate; swCtl(); return; }
+    case 'mark':
+      if (sw.play) swPlay(false);
+      sw.mk = v; if (m.marks[v] != null) swSeek(m.marks[v]); swCtl(); return;
+    case 'markset': m.marks[sw.mk] = sw.t; m.man[sw.mk] = true; vSave(m); sw.mk = null; swUi(); return;
+    case 'markdel': delete m.marks[sw.mk]; delete m.man[sw.mk]; vSave(m); sw.mk = null; swUi(); return;
+    case 'tab': sw.tab = v; sw.tool = null; sw.a.pts = []; if (sw.b) sw.b.pts = []; break;
+    case 'tool': sw.tool = sw.tool === v ? null : v; sw.a.pts = []; if (sw.b) sw.b.pts = []; if (sw.play) swPlay(false); break;
+    case 'undo': {
+      const p = sw.a.pts.length ? sw.a : sw.b?.pts.length ? sw.b : null;
+      if (p) p.pts.pop(); else { const q = m.draw.length || !sw.b ? sw.a : sw.b; q.m.draw.pop(); vSave(q.m); } break;
+    }
+    case 'clear': if (!confirm('引いた線を全部消します。よろしいですか？')) return; for (const p of [sw.a, sw.b]) if (p){ p.m.draw = []; p.pts = []; vSave(p.m); } break;
+    case 'ana': swAnalyze(v === 'b' ? sw.b : sw.a); return;
+    case 'show': sw.show[v] = !sw.show[v]; break;
+    case 'height': { const h = parseInt(prompt('身長（cm）を入れてください', db.settings.height || 170), 10); if (h >= 100 && h <= 230){ db.settings.height = h; save(); } break; }
+    case 'view': m.view = v; vSave(m); swUi(); break;
+    case 'club': m.club = m.club === v ? '' : v; vSave(m); swUi(); break;
+    case 'del':
+      if (!confirm('この動画を削除します。引いた線や解析の結果も消え、元に戻せません。よろしいですか？')) return;
+      await idb.run(['vmeta', 'vdata'], 'readwrite', tx => { tx.objectStore('vmeta').delete(m.id); tx.objectStore('vdata').delete(m.id); });
+      vids = vids.filter(x => x.id !== m.id); closeSwing(); return;
+    case 'cmp':
+      if (sw.play) swPlay(false);
+      if (sw.b){ freePane(sw.b); sw.b = null; swUi(); return; }
+      sw.pick = true; break;
+    case 'pickoff': sw.pick = false; break;
+    case 'pick': {
+      let b; try { b = await loadPane(v); } catch(x){ alert('動画を開けませんでした。'); return; }
+      if (!sw) return; sw.pick = false; sw.b = b; $('#swstage').append(b.el);
+      b.v.addEventListener('loadeddata', () => { if (sw) swSeek(sw.t); }, { once: true }); swUi(); return;
+    }
+  }
+  swPanel(); swDraw();
+});
+document.addEventListener('input', e => {
+  if (!sw) return;
+  if (e.target.id === 'swsl'){ if (sw.busy) return; if (sw.play) swPlay(false); swSeek(+e.target.value); }
+  if (e.target.id === 'sw-memo'){ sw.a.m.memo = e.target.value; vSave(sw.a.m); }
+  if (e.target.id === 'sw-date' && e.target.value){ sw.a.m.date = e.target.value; vSave(sw.a.m); $('#swtitle').firstElementChild.innerHTML = vName(sw.a.m); }
+});
+document.addEventListener('change', e => { if (e.target.id === 'swfile' && e.target.files[0]) addSwing(e.target.files[0]); });
 
 if (active()) ui.hole = resumeHole(active());
 render();
