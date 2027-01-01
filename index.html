@@ -4698,7 +4698,7 @@ function mrUi(){
       <div><b id="mrdl">${S.delay ? `${S.delay}秒` : 'なし'}</b><span class="sub"> 遅れて映す</span><input type="range" id="mrdelay" min="0" max="${MR_MAX}" step="1" value="${S.delay}" aria-label="遅らせる秒数"></div>
       <button class="nav-btn sm" data-mr="dl" data-v="1" aria-label="遅れを長く">＋</button></div>
     ${M ? `<div class="mr-m"><span>お手本</span><input type="range" id="mrop" min="10" max="100" value="${M.op * 100}" aria-label="お手本の濃さ"><button class="chip xs" data-mr="mrate">${mrRates[M.rate]}</button><button class="chip xs ${M.flip ? 'on' : ''}" data-mr="mflip">反転</button><button class="chip xs" data-mr="mreset">位置を戻す</button></div>` : ''}
-    <div class="sw-btns"><button data-mr="rev">⏸ 見返す</button><button data-mr="cam">${S.face === 'user' ? '外側カメラ' : '内側カメラ'}</button></div>
+    <div class="sw-btns"><button data-mr="rev">撮影完了</button><button data-mr="cam">${S.face === 'user' ? '外側カメラ' : '内側カメラ'}</button></div>
     <div class="sw-tools"><button class="chip xs ${m.flip ? 'on' : ''}" data-mr="flip">左右反転</button><button class="chip xs ${S.grid ? 'on' : ''}" data-mr="grid">目安の線</button><button class="chip xs ${mrLines().length ? 'on' : ''}" data-mr="ln">線を引く</button>${M ? '<button class="chip xs" data-mr="moff">お手本をやめる</button>' : '<button class="chip xs" data-mr="pick">お手本を重ねる</button>'}<button class="chip xs" data-mr="full">全画面</button></div>
     ${M ? '<p class="sub" style="margin:6px 0 0">お手本は指で動かせます。2本の指で大きさを変えられます。</p>' : ''}`;
 }
