@@ -454,6 +454,32 @@ table.ct.sw-rep th:nth-child(2){width:auto}
 .sw-say{margin:8px 0 0;padding-left:18px}
 .sw-say li{margin:3px 0}
 .sw-panel textarea{width:100%;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--text)}
+/* 遅れて映る鏡 */
+#mirror{position:fixed;inset:0;z-index:36;background:#000;display:flex;flex-direction:column}
+#mirror[hidden]{display:none}
+.mr-stage{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.mr-stage video,.mr-stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.mr-stage canvas{background:#000}
+.mr-stage.flip #mrv,.mr-stage.flip #mrc{transform:scaleX(-1)}
+.mr-x{position:absolute;z-index:2;left:12px;top:calc(12px + env(safe-area-inset-top))}
+.mr-badge{position:absolute;right:12px;top:calc(12px + env(safe-area-inset-top));padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.6);color:#fff;font-size:14px;font-weight:700}
+.mr-count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:130px;font-weight:800;color:#fff;text-shadow:0 2px 16px rgba(0,0,0,.7);pointer-events:none}
+.mr-count[hidden],.mr-badge[hidden]{display:none}
+.mr-grid{position:absolute;inset:0;pointer-events:none;background:
+  linear-gradient(rgba(255,255,255,.75),rgba(255,255,255,.75)) 50% 0/2px 100% no-repeat,
+  linear-gradient(90deg,rgba(255,255,255,.35) 1px,transparent 1px) 0 0/calc(100%/6) 100%,
+  linear-gradient(rgba(255,255,255,.35) 1px,transparent 1px) 0 0/100% calc(100%/6)}
+.mr-panel{background:var(--surface);padding:10px 12px calc(10px + env(safe-area-inset-bottom));max-height:45vh;overflow:auto;font-size:13px}
+.mr-panel>p.warn,.mr-panel>p.flash{margin:0 0 8px}
+#mirror.full .mr-panel,#mirror.full .mr-x{display:none}
+.mr-d{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.mr-d>div{flex:1;text-align:center}
+.mr-d b{font-size:20px}
+.mr-d input{display:block;width:100%;height:28px;accent-color:var(--accent)}
+.mr-m{display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.mr-m input{flex:1;min-width:70px;accent-color:var(--accent)}
+.mr-open{display:block;width:100%;margin-top:10px}
+@media (orientation:landscape) and (max-height:520px){#mirror{flex-direction:row}.mr-panel{width:300px;max-height:none;padding-right:calc(12px + env(safe-area-inset-right))}}
 /* コースマップ */
 .cand-l{display:flex;flex-direction:column;gap:6px;margin:0 0 14px}
 .cand-l button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:8px 12px;border:1px solid var(--accent);border-radius:10px;background:var(--surface)}
@@ -505,6 +531,7 @@ table.ct.sw-rep th:nth-child(2){width:auto}
 <div id="rfigpop" hidden></div>
 <div id="mapview" hidden></div>
 <div id="swingview" hidden></div>
+<div id="mirror" role="dialog" aria-label="遅れて映る鏡" hidden></div>
 
 <nav class="tabs"><div class="in">
   <button data-act="tab" data-tab="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21V3l10 4-10 4"/><path d="M4 21h10"/></svg>ラウンド</button>
@@ -3105,6 +3132,7 @@ document.addEventListener('click', e => {
     case 'pplace': ui.pplace = v; render(); return;
     case 'ptab': ui.ptab = v; render(); return;
     case 'swadd': $('#swfile').click(); return;
+    case 'mirror': openMirror(); return;
     case 'swopen': openSwing(v); return;
     case 'pstart': {
       db.practice.cur = { id: uid(), date: today(), place: ui.pplace, sets: [], log: [], memo: '' };
@@ -3901,6 +3929,8 @@ function viewSwings(){
   <section class="card">
     <button class="primary" style="margin-top:0" data-act="swadd" ${ui.swBusy ? 'disabled' : ''}>${ui.swBusy ? '保存しています…' : '＋ 動画を追加（撮影・選択）'}</button>
     <input type="file" id="swfile" accept="video/*" hidden>
+    <button class="secondary mr-open" data-act="mirror">遅れて映る鏡で練習する</button>
+    <p class="sub" style="margin:6px 0 0">カメラの前で振ると、数秒後に自分のスイングが画面に映ります。スマホを触らずに何球でも確認できます。</p>
     ${ui.swErr ? `<p class="warn" style="margin-top:10px">${esc(ui.swErr)}</p>` : ''}
     <details class="sw-how"><summary>きれいに解析できる撮り方</summary><ul>
       <li><b>後方</b>（スイングプレーンを見る）：ボールと目標を結ぶ線の後ろ側から、手元の高さで撮る。</li>
@@ -3933,7 +3963,8 @@ async function probeFps(v){
   on = false; v.pause(); v.playbackRate = 1;
   return min < 0.5 ? Math.min(240, Math.max(10, Math.round(1 / min))) : 30;
 }
-async function addSwing(file){
+// stay：鏡の画面から保存するとき。保存しても動画の画面には移らない
+async function addSwing(file, stay){
   ui.swErr = null;
   if (file.size > 500e6){ ui.swErr = `動画が大きすぎます（${mb(file.size)}）。スイングの前後だけに短く切ってから追加してください。`; render(); return; }
   ui.swBusy = true; render();
@@ -3952,7 +3983,8 @@ async function addSwing(file){
     const buf = await file.arrayBuffer();
     await idb.run(['vmeta', 'vdata'], 'readwrite', tx => { tx.objectStore('vdata').put({ buf, type: file.type }, m.id); tx.objectStore('vmeta').put(m); });
     navigator.storage?.persist?.().catch(() => {});     // 空き容量が減っても消されにくくする
-    vids.push(m); ui.swBusy = false; render(); openSwing(m.id, 'info');
+    vids.push(m); ui.swBusy = false; render(); if (!stay) openSwing(m.id, 'info');
+    return true;
   } catch(e){
     console.warn(e);
     ui.swErr = e?.name === 'QuotaExceededError' ? 'スマホの空き容量が足りないため保存できませんでした。' : 'この動画は読み込めませんでした。別の形式（MP4など）か、短く切った動画で試してください。';
@@ -4352,6 +4384,254 @@ document.addEventListener('input', e => {
   if (e.target.id === 'swsl'){ if (sw.busy) return; if (sw.play) swPlay(false); swSeek(+e.target.value); }
   if (e.target.id === 'sw-memo'){ sw.a.m.memo = e.target.value; vSave(sw.a.m); }
   if (e.target.id === 'sw-date' && e.target.value){ sw.a.m.date = e.target.value; vSave(sw.a.m); $('#swtitle').firstElementChild.innerHTML = vName(sw.a.m); }
+});
+/* ---------- 遅れて映る鏡 ----------
+   カメラの映像を1コマずつJPEGにして数十秒ぶんだけメモリーに持ち、指定した秒数だけ前のコマを映す。
+   「保存」を押さない限りどこにも残らない。 */
+let mr = null;
+const MR_MAX = 20, MR_KEEP = 8;          // 遅れの最大（秒）／遅れより余分に残しておく秒数（見逃したときにスローで見返すため）
+const mrS = () => db.settings.mr ??= { delay: 5, face: 'user', grid: false };
+async function openMirror(){
+  if (mr) return;
+  const el = $('#mirror'); el.hidden = false;
+  el.innerHTML = `<div class="mr-stage" id="mrstage"><video id="mrv" muted playsinline autoplay></video><canvas id="mrc"></canvas><video id="mrm" muted playsinline hidden></video>
+      <div class="mr-grid" id="mrgrid" hidden></div><div class="mr-count" id="mrcount" hidden></div><div class="mr-badge" id="mrbadge"></div></div>
+    <button class="icon-btn mr-x" data-mr="close" aria-label="閉じる">✕</button>
+    <div class="mr-panel" id="mrpanel"></div>`;
+  mr = { st: null, F: [], enc: 0, dec: 0, seq: 0, drawn: 0, side: 960, mode: 'live', flip: mrS().face === 'user', full: false, pick: false, mod: null, rev: null, msg: '', err: '', cam: 0, seen: 0, kept: 0, chk: 0, last: 0, cap: document.createElement('canvas') };
+  mrGesture(); mrUi(); mrCam(); requestAnimationFrame(mrLoop);
+}
+function closeMirror(){
+  if (!mr) return;
+  const m = mr; mr = null; mrStop(m); mrModel(null, m);
+  if (m.rec && m.rec.state !== 'inactive') m.rec.stop();
+  const el = $('#mirror'); el.hidden = true; el.innerHTML = ''; render();
+}
+function mrStop(m = mr){
+  m.cam++; m.st?.getTracks().forEach(t => t.stop()); m.st = null; m.F = [];
+  m.lock?.release?.().catch(() => {}); m.lock = null;
+}
+async function mrCam(){
+  const m = mr; mrStop(); const n = m.cam; m.err = '';
+  if (!navigator.mediaDevices?.getUserMedia){ m.err = 'このブラウザではカメラを使えません。'; mrUi(); return; }
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: mrS().face, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
+    if (mr !== m || m.cam !== n){ st.getTracks().forEach(t => t.stop()); return; }     // 待っている間に閉じた・切り替えた
+    m.st = st; const v = $('#mrv'); v.srcObject = st; v.play().catch(() => {});
+    st.getVideoTracks()[0].addEventListener('ended', () => { if (mr === m && m.cam === n){ m.err = 'カメラが止まりました。'; mrStop(); mrUi(); } });
+    const grab = () => { if (mr !== m || m.cam !== n) return; mrGrab(v); next(); };
+    const next = () => v.requestVideoFrameCallback ? v.requestVideoFrameCallback(grab) : requestAnimationFrame(grab);
+    next();
+    navigator.wakeLock?.request('screen').then(l => { if (mr === m && m.cam === n) m.lock = l; else l.release(); }).catch(() => {});      // 見ている間は画面を消さない
+  } catch(e){
+    if (mr !== m || m.cam !== n) return;
+    m.err = e.name === 'NotAllowedError' ? 'カメラの使用が許可されていません。スマホの設定で、このアプリ（ブラウザ）のカメラを許可してください。'
+      : e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? 'カメラが見つかりませんでした。' : 'カメラを開けませんでした。ほかのアプリがカメラを使っていたら、閉じてからもう一度試してください。';
+  }
+  mrUi();
+}
+// 1コマ取り込む。スマホの処理が追いつかないときは、コマが飛ばないように画質を少し下げる
+function mrGrab(v){
+  const now = performance.now(), m = mr;
+  if (m.mode !== 'live' || !v.videoWidth || now - m.last < 25) return;
+  m.last = now; m.seen++;
+  if (now - m.chk > 3000){ if (m.chk && m.seen > 30 && m.kept < m.seen * 0.75 && m.side > 540) m.side -= 210; m.chk = now; m.seen = m.kept = 0; }
+  if (m.enc > 2) return;
+  const k = Math.min(1, m.side / Math.max(v.videoWidth, v.videoHeight)), w = Math.round(v.videoWidth * k), h = Math.round(v.videoHeight * k), c = m.cap, n = m.cam;
+  if (c.width !== w || c.height !== h){ c.width = w; c.height = h; }
+  c.getContext('2d').drawImage(v, 0, 0, w, h); m.kept++; m.enc++;
+  c.toBlob(b => {
+    m.enc--; if (!b || mr !== m || m.cam !== n || m.mode !== 'live') return;
+    const F = m.F; let i = F.length; while (i && F[i - 1].t > now) i--;
+    F.splice(i, 0, { t: now, b });
+    const old = now - (mrS().delay + MR_KEEP) * 1000; let d = 0; while (d < F.length && F[d].t < old) d++; if (d) F.splice(0, d);
+  }, 'image/jpeg', 0.72);
+}
+// 時刻 t に映っていたコマの番号（t より前で一番新しいもの）
+function mrAt(F, t){ let a = 0, b = F.length - 1; while (a < b){ const c = (a + b + 1) >> 1; if (F[c].t <= t) a = c; else b = c - 1; } return a; }
+async function mrShow(f){
+  const m = mr; if (!f || m.cur === f || m.dec > 2) return;
+  m.cur = f; m.dec++; const q = ++m.seq;
+  try {
+    const im = await createImageBitmap(f.b), c = $('#mrc');
+    if (mr === m && q > m.drawn && c){
+      m.drawn = q;
+      if (c.width !== im.width || c.height !== im.height){ c.width = im.width; c.height = im.height; }
+      c.getContext('2d').drawImage(im, 0, 0);
+      if (m.rc) m.rc.drawImage(im, 0, 0, m.rc.canvas.width, m.rc.canvas.height);      // 保存中は録画用の絵にも描く
+    }
+    im.close();
+  } catch(e){} finally { m.dec--; }
+}
+function mrLoop(now){
+  if (!mr) return;
+  requestAnimationFrame(mrLoop);
+  const m = mr, c = $('#mrc'); let cnt = '', badge = '';
+  if (m.mode === 'live'){
+    const d = mrS().delay, F = m.F, t = performance.now(), wait = d && m.st ? d - (F.length ? (t - F[0].t) / 1000 : 0) : 0, on = d > 0 && wait <= 0 && F.length;
+    c.style.visibility = on ? '' : 'hidden';
+    if (on) mrShow(F[mrAt(F, t - d * 1000)]);
+    if (m.st){ if (wait > 0) cnt = String(Math.ceil(wait)); badge = (on ? `${d}秒前の映像` : d ? 'まもなく遅れて映ります' : 'いまの映像') + (m.full ? '（タップで戻る）' : ''); }
+  } else {
+    const R = m.rev, dt = Math.min(200, now - (R.pt || now)); R.pt = now; c.style.visibility = '';
+    if (m.mode === 'save'){ R.t = R.in + (now - R.t0); if (R.t >= R.out){ R.t = R.out; R.done?.(); } badge = `保存中… ${Math.round((R.t - R.in) / (R.out - R.in) * 100)}%`; }
+    else if (R.play){ R.t += dt * R.rate; if (R.t >= R.out) R.t = R.in; }
+    mrShow(R.F[mrAt(R.F, R.t + 0.01)]);
+    const s = $('#mrsl'); if (s){ if (document.activeElement !== s || R.play) s.value = R.t; $('#mrtm').textContent = `${((R.t - R.F[0].t) / 1000).toFixed(1)} / ${((R.F.at(-1).t - R.F[0].t) / 1000).toFixed(1)}秒`; }
+  }
+  const e = $('#mrcount'); if (e.textContent !== cnt){ e.textContent = cnt; e.hidden = !cnt; }
+  const b = $('#mrbadge'); if (b.textContent !== badge){ b.textContent = badge; b.hidden = !badge; }
+  if (m.mod){ const v = $('#mrm'), M = m.mod; if (v.currentTime >= M.to || v.ended){ v.currentTime = M.from; v.play().catch(() => {}); } }
+}
+const mrRates = { 1: '等速', 0.5: '1/2', 0.25: '1/4' };
+function mrUi(){
+  const m = mr, p = $('#mrpanel'); if (!m || !p) return;
+  const S = mrS(), R = m.rev;
+  $('#mirror').classList.toggle('full', m.full && m.mode === 'live' && !m.err);
+  $('#mrstage').classList.toggle('flip', m.flip); $('#mrgrid').hidden = !S.grid;
+  const msg = m.err ? `<p class="warn">${esc(m.err)}</p>` : m.msg ? `<p class="flash">${esc(m.msg)}</p>` : '';
+  if (m.err){ p.innerHTML = `${msg}<div class="sw-btns"><button data-mr="retry">もう一度試す</button><button data-mr="cam">カメラを切り替える</button></div>`; return; }
+  if (m.mode === 'save'){ p.innerHTML = '<p class="sub">保存しています。画面を閉じずにお待ちください。</p>'; return; }
+  if (R){
+    p.innerHTML = `${msg}<div class="sw-sl"><input type="range" id="mrsl" min="${R.F[0].t}" max="${R.F.at(-1).t}" step="1" value="${R.t}" aria-label="再生位置"><span id="mrtm"></span></div>
+      <div class="sw-btns"><button data-mr="step" data-v="-1">◀ コマ</button><button class="pl" data-mr="play" aria-label="${R.play ? '停止' : '再生'}">${R.play ? '⏸' : '▶'}</button><button data-mr="step" data-v="1">コマ ▶</button><button data-mr="rate">${mrRates[R.rate]}</button></div>
+      <div class="sw-tools"><button class="chip xs ${R.in > R.F[0].t ? 'on' : ''}" data-mr="in">ここを始まりに</button><button class="chip xs ${R.out < R.F.at(-1).t ? 'on' : ''}" data-mr="out">ここを終わりに</button></div>
+      <div class="sw-btns" style="margin-top:8px"><button data-mr="save">動画に保存（${((R.out - R.in) / 1000).toFixed(1)}秒）</button><button class="pl" style="font-size:14px" data-mr="live">鏡に戻る</button></div>`;
+    return;
+  }
+  if (m.pick){
+    const l = vids ? vSort() : [];
+    p.innerHTML = `<div class="row"><b>どの動画をお手本にしますか？</b><button class="link" data-mr="pickoff">やめる</button></div>
+      ${l.length ? `<div class="sw-pick">${l.map(x => `<button class="sw-item" data-mr="model" data-v="${x.id}">${x.thumb ? `<img src="${x.thumb}" alt="">` : ''}<span class="sub">${vName(x)}</span></button>`).join('')}</div>` : '<p class="sub">保存した動画がありません。先に「スイング動画」で、お手本にしたい動画を追加してください。</p>'}`;
+    return;
+  }
+  const M = m.mod;
+  p.innerHTML = `${msg}<div class="mr-d"><button class="nav-btn sm" data-mr="dl" data-v="-1" aria-label="遅れを短く">−</button>
+      <div><b id="mrdl">${S.delay ? `${S.delay}秒` : 'なし'}</b><span class="sub"> 遅れて映す</span><input type="range" id="mrdelay" min="0" max="${MR_MAX}" step="1" value="${S.delay}" aria-label="遅らせる秒数"></div>
+      <button class="nav-btn sm" data-mr="dl" data-v="1" aria-label="遅れを長く">＋</button></div>
+    ${M ? `<div class="mr-m"><span>お手本</span><input type="range" id="mrop" min="10" max="100" value="${M.op * 100}" aria-label="お手本の濃さ"><button class="chip xs" data-mr="mrate">${mrRates[M.rate]}</button><button class="chip xs ${M.flip ? 'on' : ''}" data-mr="mflip">反転</button><button class="chip xs" data-mr="mreset">位置を戻す</button></div>` : ''}
+    <div class="sw-btns"><button data-mr="rev">⏸ 見返す</button><button data-mr="cam">${S.face === 'user' ? '外側カメラ' : '内側カメラ'}</button></div>
+    <div class="sw-tools"><button class="chip xs ${m.flip ? 'on' : ''}" data-mr="flip">左右反転</button><button class="chip xs ${S.grid ? 'on' : ''}" data-mr="grid">目安の線</button>${M ? '<button class="chip xs" data-mr="moff">お手本をやめる</button>' : '<button class="chip xs" data-mr="pick">お手本を重ねる</button>'}<button class="chip xs" data-mr="full">全画面</button></div>
+    ${M ? '<p class="sub" style="margin:6px 0 0">お手本は指で動かせます。2本の指で大きさを変えられます。</p>' : ''}`;
+}
+function mrDelay(d){
+  mrS().delay = Math.min(MR_MAX, Math.max(0, Math.round(d))); save(); mr.cur = null;
+  const e = $('#mrdl'); if (e) e.textContent = mrS().delay ? `${mrS().delay}秒` : 'なし';
+}
+// お手本の動画を重ねる。アドレスとフィニッシュの印があれば、その間だけを繰り返す
+async function mrModel(id, m = mr){
+  if (m.mod){ URL.revokeObjectURL(m.mod.url); m.mod = null; const v = $('#mrm'); if (v){ v.pause(); v.removeAttribute('src'); v.load(); v.hidden = true; } }
+  if (!id) return;
+  const x = vids.find(q => q.id === id), d = await idb.get('vdata', id).catch(() => null); if (mr !== m) return;
+  if (!x || !d){ m.msg = '動画を開けませんでした。'; return; }
+  const url = URL.createObjectURL(new Blob([d.buf], { type: d.type || 'video/mp4' })), v = $('#mrm'), k = x.marks;
+  m.mod = { url, op: 0.45, rate: 1, flip: m.flip, x: 0, y: 0, s: 1, from: Math.max(0, (k.ad ?? 0) - 0.5), to: k.fi != null ? Math.min(x.dur - 0.05, k.fi + 0.5) : x.dur - 0.05 };
+  if (m.mod.to <= m.mod.from + 0.2) Object.assign(m.mod, { from: 0, to: x.dur - 0.05 });
+  v.hidden = false; v.src = url; v.currentTime = m.mod.from; v.play().catch(() => {}); mrPlace();
+}
+function mrPlace(){ const M = mr?.mod, v = $('#mrm'); if (!M || !v) return; v.style.opacity = M.op; v.playbackRate = M.rate; v.style.transform = `translate(${M.x}px,${M.y}px) scale(${M.flip ? -M.s : M.s},${M.s})`; }
+// 画面のタップで操作部分を隠す・出す。お手本があるときは指で位置と大きさを合わせる
+function mrGesture(){
+  const el = $('#mrstage'), P = new Map(); let moved = 0;
+  const mid = () => { const a = [...P.values()]; return { x: a.reduce((s, p) => s + p.x, 0) / a.length, y: a.reduce((s, p) => s + p.y, 0) / a.length, d: a.length > 1 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) : 0 }; };
+  el.addEventListener('pointerdown', e => { if (!P.size) moved = 0; P.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { el.setPointerCapture(e.pointerId); } catch(x){} });
+  el.addEventListener('pointermove', e => {
+    if (!P.has(e.pointerId)) return;
+    const a = mid(); P.set(e.pointerId, { x: e.clientX, y: e.clientY }); const b = mid(), M = mr?.mod;
+    moved += Math.hypot(b.x - a.x, b.y - a.y) + Math.abs(b.d - a.d);
+    if (M && moved > 8){ M.x += b.x - a.x; M.y += b.y - a.y; if (a.d && b.d) M.s = Math.min(4, Math.max(0.3, M.s * b.d / a.d)); mrPlace(); }
+  });
+  const up = e => { if (!P.delete(e.pointerId) || P.size) return; if (e.type === 'pointerup' && moved <= 8 && mr?.mode === 'live'){ mr.full = !mr.full; mrUi(); } };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+}
+function mrReview(){
+  const m = mr, F = m.F; if (F.length < 10){ m.msg = 'まだ映像がたまっていません。少し待ってから押してください。'; return; }
+  m.mode = 'rev'; m.F = []; m.msg = ''; m.cur = null;
+  m.rev = { F, t: F[0].t, in: F[0].t, out: F.at(-1).t, play: true, rate: 0.5, pt: 0 };
+}
+function mrLive(){ const m = mr; m.mode = 'live'; m.rev = null; m.F = []; m.cur = null; m.chk = 0; m.seen = m.kept = 0; }
+// 選んだ範囲を実際の速さで描き直しながら録画し、スイング動画に加える（左右反転はせず、本当の向きで残す）
+async function mrSave(){
+  const m = mr, R = m.rev, c = document.createElement('canvas'), x = c.getContext('2d');
+  // H.264（MP4）を最優先にする。VP9は、変換が混み合うと中身が空の動画になる機種がある
+  const types = window.MediaRecorder && c.captureStream ? ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=h264', 'video/webm;codecs=vp8', 'video/webm'].filter(t => MediaRecorder.isTypeSupported(t)) : [];
+  if (m.saving) return;      // 続けて押されても1回だけ
+  if (!types.length){ m.msg = 'このスマホでは、鏡の映像を動画にできません。'; mrUi(); return; }
+  if (R.out - R.in < 500){ m.msg = '短すぎます。始まりと終わりを選び直してください。'; mrUi(); return; }
+  m.saving = true;
+  const back = t => { m.saving = false; m.rc = null; if (mr !== m) return; m.mode = 'rev'; R.play = false; R.t = R.in; R.done = null; m.cur = null; m.msg = t; mrUi(); };
+  const record = async type => {
+    const st = c.captureStream(30), rec = m.rec = new MediaRecorder(st, { mimeType: type, videoBitsPerSecond: 8e6 }), parts = [];
+    rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    const end = new Promise((ok, ng) => { rec.onstop = ok; rec.onerror = e => ng(e.error || new Error('rec')); });
+    rec.start(); R.t0 = performance.now(); m.cur = null; m.rc = x; m.mode = 'save'; m.msg = ''; mrUi();
+    try {
+      await Promise.race([new Promise(ok => { R.done = ok; m.abort = () => { m.cut = true; ok(); }; }), end]);
+      await new Promise(ok => setTimeout(ok, 120));
+      if (rec.state !== 'inactive') rec.stop();
+      await end;
+    } finally { st.getTracks().forEach(t => t.stop()); m.rec = null; }
+    return new File(parts, 'mirror', { type: type.split(';')[0] });
+  };
+  try {
+    m.cut = false;
+    const first = await createImageBitmap(R.F[mrAt(R.F, R.in)].b);
+    c.width = first.width & ~1; c.height = first.height & ~1; x.drawImage(first, 0, 0); first.close();
+    let file = null;
+    for (const t of types){       // 中身がほとんど無ければ、別の形式で録り直す
+      if (mr !== m) return;
+      try { file = await record(t); } catch(e){ console.warn(e); file = null; }
+      if (mr !== m) return;
+      if (m.cut) return back('途中で画面が切り替わったため、保存できませんでした。もう一度押してください。');
+      if (file && file.size > 5000) break;
+      file = null;
+    }
+    if (!file) return back('動画に保存できませんでした。もう一度押してください。');
+    const ok = await addSwing(file, true);
+    back(ok ? '✓ スイング動画に保存しました。線引きや解析は、鏡を閉じて動画の一覧からできます。' : ui.swErr || '保存できませんでした。'); if (mr === m) ui.swErr = null;
+  } catch(e){ console.warn(e); back('動画に保存できませんでした。'); }
+}
+$('#mirror').addEventListener('click', e => {
+  const t = e.target.closest('[data-mr]'); if (!t || !mr) return;
+  const k = t.dataset.mr, v = t.dataset.v, m = mr, S = mrS(), R = m.rev, M = m.mod;
+  if (k === 'close') return closeMirror();
+  if (m.mode === 'save') return;
+  m.msg = '';
+  switch (k){
+    case 'retry': mrCam(); break;
+    case 'cam': S.face = S.face === 'user' ? 'environment' : 'user'; m.flip = S.face === 'user'; save(); mrCam(); break;
+    case 'dl': mrDelay(S.delay + +v); break;
+    case 'flip': m.flip = !m.flip; break;
+    case 'grid': S.grid = !S.grid; save(); break;
+    case 'full': m.full = true; break;
+    case 'pick': m.pick = true; break;
+    case 'pickoff': m.pick = false; break;
+    case 'model': m.pick = false; mrModel(v).then(mrUi); return;
+    case 'moff': mrModel(null); break;
+    case 'mrate': M.rate = { 1: 0.5, 0.5: 0.25, 0.25: 1 }[M.rate]; mrPlace(); break;
+    case 'mflip': M.flip = !M.flip; mrPlace(); break;
+    case 'mreset': Object.assign(M, { x: 0, y: 0, s: 1 }); mrPlace(); break;
+    case 'rev': mrReview(); break;
+    case 'live': mrLive(); break;
+    case 'play': R.play = !R.play; break;
+    case 'rate': R.rate = { 1: 0.5, 0.5: 0.25, 0.25: 1 }[R.rate]; break;
+    case 'step': { R.play = false; const i = Math.min(R.F.length - 1, Math.max(0, mrAt(R.F, R.t + 0.01) + +v)); R.t = R.F[i].t; break; }
+    case 'in': R.in = R.t; if (R.out <= R.in) R.out = R.F.at(-1).t; break;
+    case 'out': R.out = R.t; if (R.in >= R.out) R.in = R.F[0].t; break;
+    case 'save': mrSave(); return;
+  }
+  mrUi();
+});
+$('#mirror').addEventListener('input', e => {
+  if (!mr) return;
+  if (e.target.id === 'mrdelay') mrDelay(+e.target.value);
+  if (e.target.id === 'mrop' && mr.mod){ mr.mod.op = e.target.value / 100; mrPlace(); }
+  if (e.target.id === 'mrsl'){ const R = mr.rev; R.t = +e.target.value; if (R.play){ R.play = false; const b = $('#mrpanel [data-mr="play"]'); b.textContent = '▶'; b.setAttribute('aria-label', '再生'); } }
+});
+// 画面を閉じている間はカメラを止め、戻ったら映し直す
+document.addEventListener('visibilitychange', () => {
+  if (!mr) return;
+  if (document.hidden){ if (mr.mode === 'save') mr.abort?.(); mrStop(); } else mrCam();
 });
 document.addEventListener('change', e => { if (e.target.id === 'swfile' && e.target.files[0]) addSwing(e.target.files[0]); });
 
