@@ -480,6 +480,11 @@ table.ct.sw-rep th:nth-child(2){width:auto}
 .mr-m input{flex:1;min-width:70px;accent-color:var(--accent)}
 .mr-open{display:block;width:100%;margin-top:10px}
 @media (orientation:landscape) and (max-height:520px){#mirror{flex-direction:row}.mr-panel{width:300px;max-height:none;padding-right:calc(12px + env(safe-area-inset-right))}}
+#sharebox{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px}
+#sharebox>div{background:var(--surface);border-radius:16px;padding:20px;max-width:360px;width:100%;text-align:center;font-size:16px}
+#sharebox>div>b{font-size:18px}
+#sharebox ol{text-align:left;padding-left:24px;margin:14px 0;line-height:1.7}
+#sharebox .link{margin-top:10px}
 .cut-bar{height:10px;border-radius:5px;background:var(--surface-2);border:1px solid var(--border);position:relative;overflow:hidden;margin:2px 0 8px}
 .cut-bar i{position:absolute;top:0;bottom:0;background:var(--accent)}
 .cut-r{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-variant-numeric:tabular-nums}
@@ -3950,7 +3955,7 @@ function viewSwings(){
     const tp = tempo(m);
     return `<button class="sw-item" data-act="swopen" data-v="${m.id}">${m.thumb ? `<img src="${m.thumb}" alt="">` : '<span class="noimg">▶</span>'}
       <b>${m.club ? esc(m.club) : 'クラブ未設定'}</b><span class="sub">${fmtDate(m.date)}・${VIEWS[m.view]}</span>${tp ? `<span class="tag">テンポ ${tp.r.toFixed(1)}：1</span>` : ''}</button>`; }).join('')}</div>`}
-  <p class="hint">動画はこのスマホの中だけに保存され、どこにも送信されません。「設定」のデータの書き出しにも含まれないので、大事な動画は、開いて「切り出し・保存」→「スマホに保存」で本体にも残しておいてください。</p>`;
+  <p class="hint">動画はこのスマホの中だけに保存され、どこにも送信されません。「設定」のデータの書き出しにも含まれないので、大事な動画は、開いて「切り出し・保存」→「${isApple ? '写真アプリに保存' : 'スマホに保存'}」で本体にも残しておいてください。</p>`;
 }
 function seekTo(v, t){
   return new Promise(ok => {
@@ -4028,6 +4033,7 @@ async function openSwing(id, tab = 'draw'){
 function closeSwing(){
   if (!sw) return;
   if (sw.job){ sw.job.stop = true; sw.job.cancel?.(); }
+  $('#sharebox')?.remove();
   freePane(sw.a); freePane(sw.b); sw = null;
   const el = $('#swingview'); el.hidden = true; el.innerHTML = ''; render();
 }
@@ -4204,9 +4210,29 @@ function clipFile(blob, m){
 }
 const needShare = f => isApple && !!navigator.canShare?.({ files: [f] });
 function downloadFile(f){ const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
-const SAVED = f => `✓ スマホに保存しました。「ファイル」アプリの Download フォルダか、写真アプリの「Download」に入っています。（${f.name}）`;
-// 共有画面は押した直後でないと開けないので、動画ができたあとに出すボタンから呼ぶ
-async function shareFile(f){ try { await navigator.share({ files: [f] }); return true; } catch(e){ if (e.name === 'AbortError') return false; downloadFile(f); return true; } }
+const SAVED = f => `✓ スマホに保存しました。${isApple ? '「ファイル」アプリの「ダウンロード」' : '「ファイル」アプリの Download フォルダか、写真アプリの「Download」'}に入っています。（${f.name}）`;
+const SHARED = '✓ 「ビデオを保存」を選んだ動画は、写真アプリの「最近の項目」に入っています。', NOTYET = 'まだ写真には入っていません。「写真アプリに保存する」を押してください。';
+// iPhone：動画ができたら大きく案内を出す。共有画面はボタンを押した直後でないと開けないので、ここでもう一度押してもらう
+function askShare(f, done){
+  $('#sharebox')?.remove();
+  const el = document.createElement('div'); el.id = 'sharebox';
+  el.innerHTML = `<div role="dialog" aria-label="写真アプリに保存"><b>動画ができました（${mb(f.size)}）</b>
+    <ol><li>下の緑のボタンを押す</li><li>出てきた画面を上に動かして<b>「ビデオを保存」</b>を選ぶ</li></ol>
+    <p class="warn" id="shareerr" hidden></p>
+    <button class="primary" data-k="go">写真アプリに保存する</button><button class="link" data-k="no">あとで</button></div>`;
+  el.addEventListener('click', async e => {
+    const k = e.target.closest('[data-k]')?.dataset.k; if (!k) return;
+    if (k === 'no'){ el.remove(); return; }
+    try { await navigator.share({ files: [f] }); el.remove(); done(); }
+    catch(x){      // 共有画面を閉じただけなら、そのまま押し直せるように残す
+      console.warn(x); const m = $('#shareerr'); if (!m) return; m.hidden = false;
+      m.textContent = x.name === 'AbortError' ? 'まだ保存されていません。もう一度押して「ビデオを保存」を選んでください。' : `共有画面を開けませんでした。もう一度押してください。（${x.name}）`;
+    }
+  });
+  document.body.append(el);
+}
+const swShare = () => { const s = sw, f = s.file; askShare(f, () => { if (sw === s && s.file === f){ s.file = null; s.msg = SHARED; swPanel(); } }); };
+const mrShare = () => { const m = mr, f = m.file; askShare(f, () => { if (mr === m && m.file === f){ m.file = null; m.msg = SHARED; mrUi(); } }); };
 
 const cutAll = () => sw.in <= 0.001 && sw.out >= sw.a.m.dur - 0.011;
 async function swCut(to){
@@ -4223,7 +4249,7 @@ async function swCut(to){
     if (sw !== s) return;
     if (to === 'phone'){
       const f = clipFile(b, m);
-      if (needShare(f)){ s.file = f; s.msg = '動画ができました。下のボタンを押して「ビデオを保存」を選ぶと、写真に入ります。'; } else { downloadFile(f); s.msg = SAVED(f); }
+      if (needShare(f)){ s.file = f; s.msg = NOTYET; swShare(); } else { downloadFile(f); s.msg = SAVED(f); }
     } else {
       s.prog = '保存しています…'; swPanel();
       const mv = Object.fromEntries(Object.entries(m.marks).filter(([, t]) => t >= from && t <= out).map(([k, t]) => [k, t - from]));
@@ -4239,13 +4265,13 @@ function cutPanel(){
   const m = sw.a.m, all = cutAll(), mk = m.marks, pc = v => (v / m.dur * 100).toFixed(2);
   if (sw.busy === 'cut') return `<div class="row"><span id="cutprog" class="sub">${esc(sw.prog)}</span><button class="link" data-sw="stop">やめる</button></div>`;
   return `${sw.msg ? `<p class="${sw.msg[0] === '✓' || sw.file ? 'flash' : 'warn'}" style="margin:0 0 8px">${esc(sw.msg)}</p>` : ''}
-    ${sw.file ? '<div class="sw-btns"><button class="pl" style="font-size:14px" data-sw="share">写真に保存する</button></div>' : ''}
+    ${sw.file ? '<div class="sw-btns"><button class="pl" style="font-size:14px" data-sw="share">写真アプリに保存する</button></div>' : ''}
     <div class="cut-bar"><i style="left:${pc(sw.in)}%;width:${pc(sw.out - sw.in)}%"></i></div>
     <div class="cut-r"><span>始まり <b>${sw.in.toFixed(2)}秒</b></span><button class="chip xs" data-sw="cutin">いまのコマを始まりに</button></div>
     <div class="cut-r"><span>終わり <b>${sw.out.toFixed(2)}秒</b></span><button class="chip xs" data-sw="cutout">いまのコマを終わりに</button></div>
     <div class="sw-tools">${mk.ad != null && mk.fi != null && mk.ad < mk.fi ? '<button class="chip xs" data-sw="cutswing">スイングだけ（印から）</button>' : ''}${all ? '' : '<button class="chip xs" data-sw="cutall">全体に戻す</button>'}
-      ${m.draw.length ? `<button class="chip xs ${sw.burn ? 'on' : ''}" data-sw="burn">スマホ用は線も入れる</button>` : ''}</div>
-    <div class="sw-btns" style="margin-top:10px"><button data-sw="cutapp" ${all ? 'disabled' : ''}>切り出して一覧に追加</button><button class="pl" style="font-size:14px" data-sw="cutphone">スマホに保存</button></div>
+      ${m.draw.length ? `<button class="chip xs ${sw.burn ? 'on' : ''}" data-sw="burn">${isApple ? '写真用' : 'スマホ用'}は線も入れる</button>` : ''}</div>
+    <div class="sw-btns" style="margin-top:10px"><button data-sw="cutapp" ${all ? 'disabled' : ''}>切り出して一覧に追加</button><button class="pl" style="font-size:14px" data-sw="cutphone">${isApple ? '写真アプリに保存' : 'スマホに保存'}</button></div>
     <p class="sub">${all ? 'いまは動画全体が選ばれています。上のバーで場面を出し、始まりと終わりを決めると切り出せます。' : `${(sw.out - sw.in).toFixed(2)}秒を切り出します。▶ を押すと、選んだ範囲だけを再生します。元の動画は変わりません。`}</p>`;
 }
 function swUi(){
@@ -4487,7 +4513,7 @@ document.addEventListener('click', async e => {
     case 'burn': sw.burn = !sw.burn; sw.file = null; sw.msg = ''; break;
     case 'cutapp': swCut('app'); return;
     case 'cutphone': swCut('phone'); return;
-    case 'share': if (sw.file && await shareFile(sw.file) && sw){ sw.msg = '✓ 保存の画面を開きました。'; sw.file = null; } break;
+    case 'share': if (sw.file) swShare(); return;
     case 'tab': sw.msg = ''; sw.file = null; sw.tab = v; sw.tool = null; sw.a.pts = []; if (sw.b) sw.b.pts = []; break;
     case 'tool': sw.tool = sw.tool === v ? null : v; sw.a.pts = []; if (sw.b) sw.b.pts = []; if (sw.play) swPlay(false); break;
     case 'undo': {
@@ -4653,11 +4679,11 @@ function mrUi(){
     return;
   }
   if (R){
-    p.innerHTML = `${msg}${m.file ? '<div class="sw-btns"><button class="pl" style="font-size:14px" data-mr="share">写真に保存する</button></div>' : ''}<div class="sw-sl"><input type="range" id="mrsl" min="${R.F[0].t}" max="${R.F.at(-1).t}" step="1" value="${R.t}" aria-label="再生位置"><span id="mrtm"></span></div>
+    p.innerHTML = `${msg}${m.file ? '<div class="sw-btns"><button class="pl" style="font-size:14px" data-mr="share">写真アプリに保存する</button></div>' : ''}<div class="sw-sl"><input type="range" id="mrsl" min="${R.F[0].t}" max="${R.F.at(-1).t}" step="1" value="${R.t}" aria-label="再生位置"><span id="mrtm"></span></div>
       <div class="sw-btns"><button data-mr="step" data-v="-1">◀ コマ</button><button class="pl" data-mr="play" aria-label="${R.play ? '停止' : '再生'}">${R.play ? '⏸' : '▶'}</button><button data-mr="step" data-v="1">コマ ▶</button><button data-mr="rate">${mrRates[R.rate]}</button></div>
-      <div class="sw-tools"><button class="chip xs ${R.in > R.F[0].t ? 'on' : ''}" data-mr="in">ここを始まりに</button><button class="chip xs ${R.out < R.F.at(-1).t ? 'on' : ''}" data-mr="out">ここを終わりに</button><button class="chip xs" data-mr="ln">線を引く</button>${mrLines().length ? `<button class="chip xs ${S.burn === false ? '' : 'on'}" data-mr="burn">スマホ用は線も入れる</button>` : ''}</div>
+      <div class="sw-tools"><button class="chip xs ${R.in > R.F[0].t ? 'on' : ''}" data-mr="in">ここを始まりに</button><button class="chip xs ${R.out < R.F.at(-1).t ? 'on' : ''}" data-mr="out">ここを終わりに</button><button class="chip xs" data-mr="ln">線を引く</button>${mrLines().length ? `<button class="chip xs ${S.burn === false ? '' : 'on'}" data-mr="burn">${isApple ? '写真用' : 'スマホ用'}は線も入れる</button>` : ''}</div>
       <p class="sub" style="margin:8px 0 4px">選んだ範囲（${((R.out - R.in) / 1000).toFixed(1)}秒）を保存</p>
-      <div class="sw-btns"><button data-mr="save">アプリの一覧に</button><button data-mr="savephone">スマホ本体に</button></div>
+      <div class="sw-btns"><button data-mr="save">アプリの一覧に</button><button data-mr="savephone">${isApple ? '写真アプリに' : 'スマホ本体に'}</button></div>
       <div class="sw-btns" style="margin-bottom:0"><button class="pl" style="font-size:14px" data-mr="live">鏡に戻る</button></div>`;
     return;
   }
@@ -4751,13 +4777,13 @@ async function mrSave(to){
     if (!file) return back('動画に保存できませんでした。もう一度押してください。');
     const L = structuredClone(mrLines());
     if (to === 'phone'){
-      const el = $('#mrpanel p.sub'); if (el) el.textContent = 'スマホに保存する動画を作っています。画面を閉じずにお待ちください。';
+      const el = $('#mrpanel p.sub'); if (el) el.textContent = '動画を作っています。画面を閉じずにお待ちください。';
       let b = file;
       try { b = await makeClip(file, { dur: (R.out - R.in) / 1000, draw: mrS().burn === false ? [] : L }); }
       catch(e){ console.warn(e); if (L.length && mrS().burn !== false) return back(clipErr(e) + '「線も入れる」を外すと保存できることがあります。'); }
       if (mr !== m) return;
       const f = clipFile(b, { date: today(), club: '' });
-      if (needShare(f)){ m.file = f; return back('動画ができました。下のボタンを押して「ビデオを保存」を選ぶと、写真に入ります。'); }
+      if (needShare(f)){ m.file = f; back(NOTYET); return mrShare(); }
       downloadFile(f); return back(SAVED(f));
     }
     const ok = await addSwing(file, { stay: true, meta: { draw: L } });
@@ -4793,7 +4819,7 @@ $('#mirror').addEventListener('click', e => {
     case 'out': R.out = R.t; if (R.in >= R.out) R.in = R.F[0].t; break;
     case 'save': mrSave(); return;
     case 'savephone': mrSave('phone'); return;
-    case 'share': shareFile(m.file).then(ok => { if (ok && mr === m){ m.file = null; m.msg = '✓ 保存の画面を開きました。'; mrUi(); } }); return;
+    case 'share': if (m.file) mrShare(); m.msg = NOTYET; return;
     case 'burn': S.burn = S.burn === false; save(); break;
     case 'ln': m.ln = true; m.tool = null; if (R) R.play = false; break;
     case 'lnoff': m.ln = false; m.tool = null; m.pts.length = 0; break;
