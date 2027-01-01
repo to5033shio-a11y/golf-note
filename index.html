@@ -480,6 +480,13 @@ table.ct.sw-rep th:nth-child(2){width:auto}
 .mr-m input{flex:1;min-width:70px;accent-color:var(--accent)}
 .mr-open{display:block;width:100%;margin-top:10px}
 @media (orientation:landscape) and (max-height:520px){#mirror{flex-direction:row}.mr-panel{width:300px;max-height:none;padding-right:calc(12px + env(safe-area-inset-right))}}
+.cut-bar{height:10px;border-radius:5px;background:var(--surface-2);border:1px solid var(--border);position:relative;overflow:hidden;margin:2px 0 8px}
+.cut-bar i{position:absolute;top:0;bottom:0;background:var(--accent)}
+.cut-r{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-variant-numeric:tabular-nums}
+.cut-r b{font-size:15px}
+.sw-btns button:disabled{opacity:.45}
+.mr-stage svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;touch-action:none}
+.mr-stage svg.on{pointer-events:auto}
 /* コースマップ */
 .cand-l{display:flex;flex-direction:column;gap:6px;margin:0 0 14px}
 .cand-l button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:8px 12px;border:1px solid var(--accent);border-radius:10px;background:var(--surface)}
@@ -3911,6 +3918,7 @@ const TOOLS = {
   line: ['直線', ['線の始まりをタップ', '線の終わりをタップ']],
   circle: ['円（頭）', ['円の中心をタップ', '円のふちをタップ']],
   angle: ['角度', ['1つ目の端をタップ', '角の頂点をタップ', 'もう1つの端をタップ']],
+  pen: ['ペン', ['指でなぞって描く']],
 };
 let vids = null;                       // 動画の一覧（中身の動画は開いたときに読む）
 idb.all('vmeta').then(l => { vids = l || []; if (ui.tab === 'practice') render(); }).catch(() => { vids = []; });
@@ -3942,7 +3950,7 @@ function viewSwings(){
     const tp = tempo(m);
     return `<button class="sw-item" data-act="swopen" data-v="${m.id}">${m.thumb ? `<img src="${m.thumb}" alt="">` : '<span class="noimg">▶</span>'}
       <b>${m.club ? esc(m.club) : 'クラブ未設定'}</b><span class="sub">${fmtDate(m.date)}・${VIEWS[m.view]}</span>${tp ? `<span class="tag">テンポ ${tp.r.toFixed(1)}：1</span>` : ''}</button>`; }).join('')}</div>`}
-  <p class="hint">動画はこのスマホの中だけに保存され、どこにも送信されません。「設定」のデータの書き出しにも含まれないので、大事な動画は写真アプリにも残しておいてください。</p>`;
+  <p class="hint">動画はこのスマホの中だけに保存され、どこにも送信されません。「設定」のデータの書き出しにも含まれないので、大事な動画は、開いて「切り出し・保存」→「スマホに保存」で本体にも残しておいてください。</p>`;
 }
 function seekTo(v, t){
   return new Promise(ok => {
@@ -3963,8 +3971,8 @@ async function probeFps(v){
   on = false; v.pause(); v.playbackRate = 1;
   return min < 0.5 ? Math.min(240, Math.max(10, Math.round(1 / min))) : 30;
 }
-// stay：鏡の画面から保存するとき。保存しても動画の画面には移らない
-async function addSwing(file, stay){
+// stay：保存しても動画の画面には移らない  fps・meta：切り出しや鏡から引き継ぐ情報
+async function addSwing(file, { stay, fps: knownFps, meta } = {}){
   ui.swErr = null;
   if (file.size > 500e6){ ui.swErr = `動画が大きすぎます（${mb(file.size)}）。スイングの前後だけに短く切ってから追加してください。`; render(); return; }
   ui.swBusy = true; render();
@@ -3975,11 +3983,11 @@ async function addSwing(file, stay){
     if (!isFinite(v.duration)){ await seekTo(v, 1e7); await new Promise(r => setTimeout(r, 50)); }
     const dur = isFinite(v.duration) ? v.duration : v.currentTime, w = v.videoWidth, h = v.videoHeight;
     if (!w || !dur) throw new Error('video');
-    await seekTo(v, 0); const fps = await probeFps(v); await seekTo(v, Math.min(0.1, dur / 2));
+    await seekTo(v, 0); const fps = knownFps || await probeFps(v); await seekTo(v, Math.min(0.1, dur / 2));
     let thumb = null;
     try { const cv = document.createElement('canvas'), k = 240 / Math.max(w, h); cv.width = w * k; cv.height = h * k; cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height); thumb = cv.toDataURL('image/jpeg', 0.7); } catch(e){}
     const last = vSort()[0];
-    const m = { id: uid(), created: Date.now(), date: today(), club: last?.club || '', view: last?.view || 'back', memo: '', dur, w, h, fps, size: file.size, thumb, marks: {}, man: {}, draw: [], pose: null };
+    const m = { id: uid(), created: Date.now(), date: today(), club: last?.club || '', view: last?.view || 'back', memo: '', dur, w, h, fps, size: file.size, thumb, marks: {}, man: {}, draw: [], pose: null, ...meta };
     const buf = await file.arrayBuffer();
     await idb.run(['vmeta', 'vdata'], 'readwrite', tx => { tx.objectStore('vdata').put({ buf, type: file.type }, m.id); tx.objectStore('vmeta').put(m); });
     navigator.storage?.persist?.().catch(() => {});     // 空き容量が減っても消されにくくする
@@ -4008,7 +4016,8 @@ const freePane = p => { if (!p) return; p.v.pause(); p.v.removeAttribute('src');
 async function openSwing(id, tab = 'draw'){
   const el = $('#swingview'); let a;
   try { a = await loadPane(id); } catch(e){ alert('動画を開けませんでした。'); return; }
-  sw = { a, b: null, t: 0, rate: 0.25, play: false, tab, tool: null, mk: null, show: { bone: true, trail: true }, busy: null, last: '' };
+  sw = { a, b: null, t: 0, rate: 0.25, play: false, tab, tool: null, mk: null, show: { bone: true, trail: true }, busy: null, last: '', in: 0, out: a.m.dur, burn: true, msg: '', file: null, job: null };
+  mbLoad().catch(() => {});      // 圏外でも切り出せるように、電波のあるうちに部品を読んでおく
   el.hidden = false;
   el.innerHTML = `<div class="mv-top"><button class="icon-btn" data-sw="close" aria-label="閉じる">✕</button><div class="mv-title" id="swtitle"></div><button class="secondary sw-cmp" data-sw="cmp"></button></div>
     <div class="sw-stage" id="swstage"></div><div class="sw-ctl" id="swctl"></div><div class="sw-panel" id="swpanel"></div>`;
@@ -4018,6 +4027,7 @@ async function openSwing(id, tab = 'draw'){
 }
 function closeSwing(){
   if (!sw) return;
+  if (sw.job){ sw.job.stop = true; sw.job.cancel?.(); }
   freePane(sw.a); freePane(sw.b); sw = null;
   const el = $('#swingview'); el.hidden = true; el.innerHTML = ''; render();
 }
@@ -4055,6 +4065,7 @@ function swLoop(now){
     if (!sw.a.v.seeking && Math.abs(sw.a.v.currentTime - sw.t) > 0.004) sw.a.v.currentTime = sw.t;
     if (sw.b && !sw.b.v.seeking && Math.abs(sw.b.v.currentTime - syncT(sw.t)) > 0.004) sw.b.v.currentTime = syncT(sw.t);
   }
+  if (sw.play && sw.tab === 'cut' && sw.t >= sw.out - 0.005){ swPlay(false); swSeek(sw.in); }      // 切り出しでは選んだ範囲だけを再生する
   const key = [sw.a.v.currentTime, sw.b?.v.currentTime, sw.a.svg.clientWidth, sw.a.svg.clientHeight].join();
   if (key !== sw.last){
     sw.last = key; swDraw();
@@ -4075,7 +4086,8 @@ function shapeSvg(s, w, h, u, edit){
     if (P[2]) o += `<polygon points="${[P[0], far(P[1]), far(P[2])].map(p => p.map(f1).join()).join(' ')}" fill="#ffd84d" opacity=".16"/>`;
     if (P[1]) o += ln(P[0], far(P[1]), '#ffd84d') + tx([P[1][0] + 12 * u, P[1][1] + 18 * u], `シャフト ${deg(P[0], P[1])}°`, '#ffd84d');
     if (P[2]) o += ln(P[0], far(P[2]), '#58d0ff') + tx([P[2][0] + 12 * u, P[2][1] - 10 * u], `肩 ${deg(P[0], P[2])}°`, '#58d0ff');
-  } else if (s.k === 'line'){ if (P[1]) o += ln(P[0], P[1], '#ff6b6b'); }
+  } else if (s.k === 'pen') return P.length > 1 ? `<polyline points="${P.map(p => p.map(f1).join()).join(' ')}" fill="none" stroke="#ff7be0" stroke-width="${f1(W * 1.2)}" stroke-linecap="round" stroke-linejoin="round"/>` : '';
+  else if (s.k === 'line'){ if (P[1]) o += ln(P[0], P[1], '#ff6b6b'); }
   else if (s.k === 'circle'){ if (P[1]) o += `<circle cx="${f1(P[0][0])}" cy="${f1(P[0][1])}" r="${f1(Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]))}" fill="none" stroke="#ff9f43" stroke-width="${f1(W)}"/>`; }
   else if (s.k === 'angle'){
     if (P[1]) o += ln(P[0], P[1], '#7dff9b');
@@ -4092,32 +4104,149 @@ function swDraw(){
       + (p.pts.length ? shapeSvg({ k: sw.tool, p: p.pts }, m.w, m.h, u, true) : '');
   }
 }
-// 画面に触れたとき：道具を選んでいれば点を打つ（押したまま動かして微調整）、選んでいなければ点をつまんで動かす
-function swTouch(p){
+/* --- 線を描く（スイング動画と鏡で共通）。点の位置は、反転していない映像の中の割合（0〜1）で持つ ---
+   o.on()：描いてよいか  o.dim()：映像の[幅,高さ]  o.flip()：左右反転して見せているか  o.tool()：選んでいる道具
+   o.list()：描き終えた線  o.pts()：描いている途中の点  o.start()：触れたとき  o.draw()：描き直す  o.end(終わった線)：指を離したとき */
+function lineTouch(svg, o){
   let drag = null;
-  const at = e => { const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(p.svg.getScreenCTM().inverse()); return [Math.min(1, Math.max(0, q.x / p.m.w)), Math.min(1, Math.max(0, q.y / p.m.h))]; };
-  p.svg.addEventListener('pointerdown', e => {
-    if (!sw || sw.busy || sw.tab !== 'draw') return;
-    e.preventDefault(); if (sw.play) swPlay(false);
-    const q = at(e);
-    if (sw.tool){
-      const o = p === sw.a ? sw.b : sw.a; if (o) o.pts = [];
-      p.pts.push(q); drag = { pts: p.pts, i: p.pts.length - 1 };
-    } else {
-      let best = 30 * p.u;
-      for (const s of p.m.draw) s.p.forEach((c, i) => { const d = Math.hypot((c[0] - q[0]) * p.m.w, (c[1] - q[1]) * p.m.h); if (d < best){ best = d; drag = { pts: s.p, i }; } });
-    }
-    if (drag) try { p.svg.setPointerCapture(e.pointerId); } catch(x){}
-    swDraw();
-  });
-  p.svg.addEventListener('pointermove', e => { if (drag){ drag.pts[drag.i] = at(e); swDraw(); } });
-  const up = () => {
-    if (!drag) return; drag = null;
-    if (sw.tool && p.pts.length === TOOLS[sw.tool][1].length){ p.m.draw.push({ k: sw.tool, p: p.pts }); p.pts = []; sw.tool = null; }
-    if (!p.pts.length) vSave(p.m);
-    swPanel(); swDraw();
+  const at = e => {
+    const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()), [w, h] = o.dim(), x = Math.min(1, Math.max(0, q.x / w));
+    return [o.flip() ? 1 - x : x, Math.min(1, Math.max(0, q.y / h))];
   };
-  p.svg.addEventListener('pointerup', up); p.svg.addEventListener('pointercancel', up);
+  svg.addEventListener('pointerdown', e => {
+    if (!o.on() || drag) return;
+    e.preventDefault(); o.start();
+    const q = at(e), k = o.tool(), P = o.pts(), [w, h] = o.dim();
+    if (k === 'pen'){ P.length = 0; P.push(q); drag = { pen: P }; }
+    else if (k){ P.push(q); drag = { pts: P, i: P.length - 1 }; }
+    else {
+      let best = 30 / (svg.getScreenCTM()?.a || 1);
+      for (const s of o.list()) if (s.k !== 'pen') s.p.forEach((c, i) => { const d = Math.hypot((c[0] - q[0]) * w, (c[1] - q[1]) * h); if (d < best){ best = d; drag = { pts: s.p, i }; } });
+    }
+    if (drag) try { svg.setPointerCapture(e.pointerId); } catch(x){}
+    o.draw();
+  });
+  svg.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const q = at(e);
+    if (drag.pen){ const l = drag.pen.at(-1); if (drag.pen.length < 500 && Math.hypot(q[0] - l[0], q[1] - l[1]) > 0.004) drag.pen.push(q.map(v => Math.round(v * 1e4) / 1e4)); }
+    else drag.pts[drag.i] = q;
+    o.draw();
+  });
+  const up = () => {
+    if (!drag) return;
+    const pen = drag.pen, k = o.tool(), P = o.pts(); drag = null;
+    let s = null;
+    if (pen){ if (pen.length > 1) s = { k: 'pen', p: pen.slice() }; pen.length = 0; }
+    else if (k && P.length === TOOLS[k][1].length){ s = { k, p: P.slice() }; P.length = 0; }
+    o.end(s);
+  };
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+}
+const lineTools = (attr, tool) => Object.entries(TOOLS).map(([k, t]) => `<button class="chip xs ${tool === k ? 'on' : ''}" ${attr}="tool" data-v="${k}">${t[0]}</button>`).join('');
+const lineAsk = (tool, n) => tool === 'pen' ? '<b class="sw-ask">指でなぞって描いてください</b>（続けて何本でも描けます）' : `<b class="sw-ask">${n + 1}. ${TOOLS[tool][1][n]}</b>（押したまま動かすと微調整できます）`;
+function swTouch(p){
+  lineTouch(p.svg, {
+    on: () => sw && !sw.busy && sw.tab === 'draw', dim: () => [p.m.w, p.m.h], flip: () => false, tool: () => sw.tool, list: () => p.m.draw, pts: () => p.pts,
+    start(){ if (sw.play) swPlay(false); const o = p === sw.a ? sw.b : sw.a; if (sw.tool && o) o.pts = []; },
+    draw: swDraw,
+    end(s){ if (s){ p.m.draw.push(s); if (s.k !== 'pen') sw.tool = null; } if (!p.pts.length) vSave(p.m); swPanel(); swDraw(); },
+  });
+}
+
+/* --- 動画の切り出しと、スマホ本体への保存 ---
+   画面を録り直すのではなく動画ファイルを直接作り直すので、スローモーションのコマ数は減らない */
+let mbP = null;
+const mbLoad = () => mbP ??= import('https://unpkg.com/mediabunny@1.66.8/dist/bundles/mediabunny.min.mjs').catch(e => { mbP = null; throw e; });
+// 線を、動画と同じ大きさの透明な絵にする
+async function lineImage(draw, w, h){
+  const u = Math.max(w, h) / 700, im = new Image();
+  im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="sans-serif">${draw.map(s => shapeSvg(s, w, h, u, false)).join('')}</svg>`);
+  await im.decode(); return im;
+}
+// o：from・to（秒。無ければ全体）、draw（焼き込む線）、size（元の容量と長さから画質を決める）、say（進み具合）、job（途中でやめる用）
+async function makeClip(blob, o = {}){
+  let M; try { M = await mbLoad(); } catch(e){ throw new Error('net'); }
+  const input = new M.Input({ source: new M.BlobSource(blob), formats: M.ALL_FORMATS }), target = new M.BufferTarget();
+  const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target }), cut = o.from != null, lines = o.draw?.length;
+  const video = {};
+  if (cut || lines) video.bitrate = Math.round(Math.min(40e6, Math.max(6e6, blob.size * 8 / (o.dur || 1) * 1.3)));
+  if (lines){
+    const cv = document.createElement('canvas'), x = cv.getContext('2d'); let im = null;
+    Object.assign(video, { forceTranscode: true, allowTransformationMetadata: false, process: async s => {
+      if (!im){ cv.width = s.displayWidth; cv.height = s.displayHeight; im = await lineImage(o.draw, cv.width, cv.height); }
+      s.draw(x, 0, 0, cv.width, cv.height); x.drawImage(im, 0, 0, cv.width, cv.height); return cv;
+    } });
+  }
+  const c = await M.Conversion.init({ input, output, tracks: 'primary', video, showWarnings: false, ...(cut ? { trim: { start: o.from, end: o.to }, copy: { boundaryTolerance: 0.03 } } : {}) });
+  if (!c.isValid || !c.utilizedTracks.some(t => t.type === 'video')){ console.warn(c.discardedTracks.map(d => d.reason)); throw new Error('codec'); }
+  if (o.job){ if (o.job.stop) throw new Error('stop'); o.job.cancel = () => c.cancel(); }
+  c.onProgress = p => o.say?.(p);
+  try { await c.execute(); } catch(e){ if (o.job?.stop || e instanceof M.ConversionCanceledError) throw new Error('stop'); throw e; }
+  return new Blob([target.buffer], { type: 'video/mp4' });
+}
+const clipErr = e => e.message === 'net' ? '切り出しの部品を読み込めませんでした。初回だけ通信が必要なので、電波のある場所で試してください。'
+  : typeof VideoEncoder === 'undefined' || e.message === 'codec' ? 'このスマホでは、この動画を作り直せませんでした。スマホとブラウザを最新にすると使えることがあります。' : '動画を作れませんでした。範囲を短くして、もう一度試してください。';
+// 録画したままの動画（細切れの形式）は、写真アプリによっては長さが出ないので、保存する前に普通の形へ直す
+async function isFragmented(blob){
+  for (let at = 0, n = 0; at + 16 <= blob.size && n < 20; n++){
+    const d = new DataView(await blob.slice(at, at + 16).arrayBuffer()), k = d.getUint32(4); let s = d.getUint32(0);
+    if (k === 0x6d6f6f66) return true;       // moof
+    if (s === 1) s = Number(d.getBigUint64(8)); if (s < 8) break; at += s;
+  }
+  return false;
+}
+// iPhoneは共有画面（「ビデオを保存」で写真に入る）、それ以外はそのままダウンロード（本体の Download フォルダ）
+const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+function clipFile(blob, m){
+  const ext = /webm/.test(blob.type) ? 'webm' : /quicktime/.test(blob.type) ? 'mov' : 'mp4', n = new Date(), p = v => String(v).padStart(2, '0');
+  return new File([blob], `swing-${m.date.replace(/-/g, '')}${m.club ? '-' + m.club.replace(/[^\w]/g, '') : ''}-${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}.${ext}`, { type: blob.type || 'video/mp4' });
+}
+const needShare = f => isApple && !!navigator.canShare?.({ files: [f] });
+function downloadFile(f){ const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+const SAVED = f => `✓ スマホに保存しました。「ファイル」アプリの Download フォルダか、写真アプリの「Download」に入っています。（${f.name}）`;
+// 共有画面は押した直後でないと開けないので、動画ができたあとに出すボタンから呼ぶ
+async function shareFile(f){ try { await navigator.share({ files: [f] }); return true; } catch(e){ if (e.name === 'AbortError') return false; downloadFile(f); return true; } }
+
+const cutAll = () => sw.in <= 0.001 && sw.out >= sw.a.m.dur - 0.011;
+async function swCut(to){
+  const s = sw, { m } = s.a, all = cutAll(), from = s.in, out = s.out, draw = s.burn && to === 'phone' ? m.draw : [];
+  if (out - from < 0.1){ s.msg = '範囲が短すぎます。始まりと終わりを選び直してください。'; swPanel(); return; }
+  if (s.play) swPlay(false);
+  s.busy = 'cut'; s.msg = ''; s.file = null; s.prog = '準備しています…'; const job = s.job = {}; swPanel();
+  const say = p => { const e = $('#cutprog'); if (sw === s && e) e.textContent = s.prog = `動画を作っています… ${Math.round(p * 100)}%`; };
+  try {
+    const d = await idb.get('vdata', m.id), src = new Blob([d.buf], { type: d.type || 'video/mp4' });
+    let b = src;
+    if (!all || draw.length) b = await makeClip(src, { ...(all ? {} : { from, to: out }), dur: m.dur, draw, say, job });
+    else if (await isFragmented(src)) b = await makeClip(src, { say, job }).catch(e => { if (e.message === 'stop') throw e; return src; });
+    if (sw !== s) return;
+    if (to === 'phone'){
+      const f = clipFile(b, m);
+      if (needShare(f)){ s.file = f; s.msg = '動画ができました。下のボタンを押して「ビデオを保存」を選ぶと、写真に入ります。'; } else { downloadFile(f); s.msg = SAVED(f); }
+    } else {
+      s.prog = '保存しています…'; swPanel();
+      const mv = Object.fromEntries(Object.entries(m.marks).filter(([, t]) => t >= from && t <= out).map(([k, t]) => [k, t - from]));
+      const ok = await addSwing(new File([b], 'cut', { type: b.type }), { stay: true, fps: m.fps, meta: { club: m.club, view: m.view, date: m.date, memo: m.memo, draw: structuredClone(m.draw), marks: mv, man: Object.fromEntries(Object.entries(m.man).filter(([k]) => k in mv)),
+        pose: m.pose ? m.pose.filter(x => x.t >= from && x.t <= out).map(x => ({ ...x, t: x.t - from })) : null } });
+      if (sw !== s) return;
+      s.msg = ok ? '✓ 切り出した動画を一覧に追加しました。元の動画もそのまま残っています。' : ui.swErr || '保存できませんでした。'; ui.swErr = null;
+    }
+  } catch(e){ if (sw !== s) return; if (e.message !== 'stop') console.warn(e); s.msg = e.message === 'stop' ? 'やめました。' : clipErr(e); }
+  finally { s.busy = null; s.job = null; if (sw === s) swUi(); }
+}
+function cutPanel(){
+  const m = sw.a.m, all = cutAll(), mk = m.marks, pc = v => (v / m.dur * 100).toFixed(2);
+  if (sw.busy === 'cut') return `<div class="row"><span id="cutprog" class="sub">${esc(sw.prog)}</span><button class="link" data-sw="stop">やめる</button></div>`;
+  return `${sw.msg ? `<p class="${sw.msg[0] === '✓' || sw.file ? 'flash' : 'warn'}" style="margin:0 0 8px">${esc(sw.msg)}</p>` : ''}
+    ${sw.file ? '<div class="sw-btns"><button class="pl" style="font-size:14px" data-sw="share">写真に保存する</button></div>' : ''}
+    <div class="cut-bar"><i style="left:${pc(sw.in)}%;width:${pc(sw.out - sw.in)}%"></i></div>
+    <div class="cut-r"><span>始まり <b>${sw.in.toFixed(2)}秒</b></span><button class="chip xs" data-sw="cutin">いまのコマを始まりに</button></div>
+    <div class="cut-r"><span>終わり <b>${sw.out.toFixed(2)}秒</b></span><button class="chip xs" data-sw="cutout">いまのコマを終わりに</button></div>
+    <div class="sw-tools">${mk.ad != null && mk.fi != null && mk.ad < mk.fi ? '<button class="chip xs" data-sw="cutswing">スイングだけ（印から）</button>' : ''}${all ? '' : '<button class="chip xs" data-sw="cutall">全体に戻す</button>'}
+      ${m.draw.length ? `<button class="chip xs ${sw.burn ? 'on' : ''}" data-sw="burn">スマホ用は線も入れる</button>` : ''}</div>
+    <div class="sw-btns" style="margin-top:10px"><button data-sw="cutapp" ${all ? 'disabled' : ''}>切り出して一覧に追加</button><button class="pl" style="font-size:14px" data-sw="cutphone">スマホに保存</button></div>
+    <p class="sub">${all ? 'いまは動画全体が選ばれています。上のバーで場面を出し、始まりと終わりを決めると切り出せます。' : `${(sw.out - sw.in).toFixed(2)}秒を切り出します。▶ を押すと、選んだ範囲だけを再生します。元の動画は変わりません。`}</p>`;
 }
 function swUi(){
   $('#swtitle').innerHTML = `<div class="course">${vName(sw.a.m)}</div>${sw.b ? `<div class="sub">右：${vName(sw.b.m)}</div>` : ''}`;
@@ -4134,7 +4263,7 @@ function swCtl(){
 }
 function swPanel(){
   const m = sw.a.m, el = $('#swpanel');
-  const tabs = `<div class="seg wide sw-tabs">${[['draw', '線を引く'], ['pose', '解析'], ['info', '情報・メモ']].map(([k, t]) => `<button class="chip sm ${sw.tab === k ? 'on' : ''}" data-sw="tab" data-v="${k}">${t}</button>`).join('')}</div>`;
+  const tabs = `<div class="seg wide sw-tabs">${[['draw', '線'], ['cut', '切り出し・保存'], ['pose', '解析'], ['info', 'メモ']].map(([k, t]) => `<button class="chip sm ${sw.tab === k ? 'on' : ''}" data-sw="tab" data-v="${k}">${t}</button>`).join('')}</div>`;
   let b = '';
   if (sw.pick){
     const l = vSort().filter(x => x.id !== m.id).sort((x, y) => (y.view === m.view) - (x.view === m.view));
@@ -4144,11 +4273,12 @@ function swPanel(){
   }
   if (sw.tab === 'draw'){
     const n = (sw.a.pts.length || sw.b?.pts.length || 0);
-    b = `<div class="sw-tools">${Object.entries(TOOLS).map(([k, t]) => `<button class="chip xs ${sw.tool === k ? 'on' : ''}" data-sw="tool" data-v="${k}">${t[0]}</button>`).join('')}
+    b = `<div class="sw-tools">${lineTools('data-sw', sw.tool)}
       <button class="chip xs" data-sw="undo">↩ 1つ消す</button><button class="chip xs" data-sw="clear">全部消す</button></div>
-      <p class="sub">${sw.tool ? `<b class="sw-ask">${n + 1}. ${TOOLS[sw.tool][1][n]}</b>（押したまま動かすと微調整できます）` : m.draw.length || sw.b?.m.draw.length ? '白い丸を動かすと直せます。線は動画と一緒に保存されます。' : 'アドレスのコマで止めて「プレーン」を選ぶと、スイングプレーンの線が引けます。後方からの動画で使います。'}</p>
+      <p class="sub">${sw.tool ? lineAsk(sw.tool, n) : m.draw.length || sw.b?.m.draw.length ? '白い丸を動かすと直せます。線は動画と一緒に保存されます。' : 'アドレスのコマで止めて「プレーン」を選ぶと、スイングプレーンの線が引けます。後方からの動画で使います。'}</p>
       ${m.draw.some(s => s.k === 'plane') ? '<p class="sub">黄色＝アドレスのシャフトの線、水色＝ボールと肩を結ぶ線。ダウンスイングでクラブがこの2本の間を通るのが目安です。水色より上なら外から（こすり・引っかけの原因）、黄色より下なら内から下りすぎです。</p>' : ''}`;
-  } else if (sw.tab === 'pose') b = [sw.a, sw.b].filter(Boolean).map((p, i) => posePanel(p, i)).join('');
+  } else if (sw.tab === 'cut') b = cutPanel();
+  else if (sw.tab === 'pose') b = [sw.a, sw.b].filter(Boolean).map((p, i) => posePanel(p, i)).join('');
   else {
     const clubs = db.bag.filter(c => !isPutter(c));
     b = `<div class="row"><span class="lbl">撮った向き</span><div class="seg">${Object.entries(VIEWS).map(([k, t]) => `<button class="chip xs ${m.view === k ? 'on' : ''}" data-sw="view" data-v="${k}">${t}</button>`).join('')}</div></div>
@@ -4339,10 +4469,10 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('[data-sw]'); if (!t || !sw || t.disabled) return;
   const a = t.dataset.sw, v = t.dataset.v, m = sw.a.m;
   if (a === 'close'){ closeSwing(); return; }
-  if (a === 'stop'){ sw.busy = 'stop'; return; }
+  if (a === 'stop'){ if (sw.job){ sw.job.stop = true; sw.job.cancel?.(); } else sw.busy = 'stop'; return; }
   if (sw.busy) return;
   switch (a){
-    case 'play': swPlay(!sw.play); return;
+    case 'play': if (!sw.play && sw.tab === 'cut' && (sw.t < sw.in - 0.01 || sw.t >= sw.out - 0.03)) swSeek(sw.in); swPlay(!sw.play); return;
     case 'step': if (sw.play) swPlay(false); swSeek((Math.round(sw.t * m.fps) + +v) / m.fps + 0.0005); return;
     case 'rate': { const l = [1, 0.5, 0.25, 0.1]; sw.rate = l[(l.indexOf(sw.rate) + 1) % 4]; sw.a.v.playbackRate = sw.rate; swCtl(); return; }
     case 'mark':
@@ -4350,7 +4480,15 @@ document.addEventListener('click', async e => {
       sw.mk = v; if (m.marks[v] != null) swSeek(m.marks[v]); swCtl(); return;
     case 'markset': m.marks[sw.mk] = sw.t; m.man[sw.mk] = true; vSave(m); sw.mk = null; swUi(); return;
     case 'markdel': delete m.marks[sw.mk]; delete m.man[sw.mk]; vSave(m); sw.mk = null; swUi(); return;
-    case 'tab': sw.tab = v; sw.tool = null; sw.a.pts = []; if (sw.b) sw.b.pts = []; break;
+    case 'cutin': if (sw.play) swPlay(false); sw.in = sw.t; if (sw.out <= sw.in) sw.out = m.dur; sw.msg = ''; sw.file = null; break;
+    case 'cutout': if (sw.play) swPlay(false); sw.out = sw.t; if (sw.in >= sw.out) sw.in = 0; sw.msg = ''; sw.file = null; break;
+    case 'cutswing': sw.in = Math.max(0, m.marks.ad - 0.3); sw.out = Math.min(m.dur, m.marks.fi + 0.3); swSeek(sw.in); sw.msg = ''; sw.file = null; break;
+    case 'cutall': sw.in = 0; sw.out = m.dur; sw.msg = ''; sw.file = null; break;
+    case 'burn': sw.burn = !sw.burn; sw.file = null; sw.msg = ''; break;
+    case 'cutapp': swCut('app'); return;
+    case 'cutphone': swCut('phone'); return;
+    case 'share': if (sw.file && await shareFile(sw.file) && sw){ sw.msg = '✓ 保存の画面を開きました。'; sw.file = null; } break;
+    case 'tab': sw.msg = ''; sw.file = null; sw.tab = v; sw.tool = null; sw.a.pts = []; if (sw.b) sw.b.pts = []; break;
     case 'tool': sw.tool = sw.tool === v ? null : v; sw.a.pts = []; if (sw.b) sw.b.pts = []; if (sw.play) swPlay(false); break;
     case 'undo': {
       const p = sw.a.pts.length ? sw.a : sw.b?.pts.length ? sw.b : null;
@@ -4394,11 +4532,15 @@ const mrS = () => db.settings.mr ??= { delay: 5, face: 'user', grid: false };
 async function openMirror(){
   if (mr) return;
   const el = $('#mirror'); el.hidden = false;
-  el.innerHTML = `<div class="mr-stage" id="mrstage"><video id="mrv" muted playsinline autoplay></video><canvas id="mrc"></canvas><video id="mrm" muted playsinline hidden></video>
+  el.innerHTML = `<div class="mr-stage" id="mrstage"><video id="mrv" muted playsinline autoplay></video><canvas id="mrc"></canvas><video id="mrm" muted playsinline hidden></video><svg id="mrsvg"></svg>
       <div class="mr-grid" id="mrgrid" hidden></div><div class="mr-count" id="mrcount" hidden></div><div class="mr-badge" id="mrbadge"></div></div>
     <button class="icon-btn mr-x" data-mr="close" aria-label="閉じる">✕</button>
     <div class="mr-panel" id="mrpanel"></div>`;
-  mr = { st: null, F: [], enc: 0, dec: 0, seq: 0, drawn: 0, side: 960, mode: 'live', flip: mrS().face === 'user', full: false, pick: false, mod: null, rev: null, msg: '', err: '', cam: 0, seen: 0, kept: 0, chk: 0, last: 0, cap: document.createElement('canvas') };
+  mr = { st: null, F: [], enc: 0, dec: 0, seq: 0, drawn: 0, side: 960, mode: 'live', flip: mrS().face === 'user', full: false, pick: false, mod: null, rev: null, msg: '', err: '', cam: 0, seen: 0, kept: 0, chk: 0, last: 0, cap: document.createElement('canvas'),
+    ln: false, tool: null, pts: [], lk: '', file: null, job: null };
+  mbLoad().catch(() => {});
+  lineTouch($('#mrsvg'), { on: () => mr?.ln && mr.mode !== 'save', dim: mrDim, flip: () => mr.flip, tool: () => mr.tool, list: mrLines, pts: () => mr.pts, start(){}, draw: mrDraw,
+    end(s){ if (s){ mrLines().push(s); if (s.k !== 'pen') mr.tool = null; } save(); mrUi(); } });
   mrGesture(); mrUi(); mrCam(); requestAnimationFrame(mrLoop);
 }
 function closeMirror(){
@@ -4429,6 +4571,15 @@ async function mrCam(){
       : e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? 'カメラが見つかりませんでした。' : 'カメラを開けませんでした。ほかのアプリがカメラを使っていたら、閉じてからもう一度試してください。';
   }
   mrUi();
+}
+// 鏡に引いた線。スマホを同じ場所に置いて続けて使えるように覚えておく
+const mrLines = () => mrS().draw ??= [];
+const mrDim = () => { const c = $('#mrc'), v = $('#mrv'); return mr.rev ? [c.width, c.height] : v?.videoWidth ? [v.videoWidth, v.videoHeight] : [9, 16]; };
+function mrDraw(){
+  const m = mr, el = $('#mrsvg'); if (!m || !el) return;
+  const [w, h] = mrDim(); el.setAttribute('viewBox', `0 0 ${w} ${h}`); el.classList.toggle('on', m.ln);
+  const u = 1 / (el.getScreenCTM()?.a || 1), fl = s => m.flip ? { ...s, p: s.p.map(([x, y]) => [1 - x, y]) } : s;      // 文字が裏返らないよう、絵ではなく点の位置を反転する
+  el.innerHTML = mrLines().map(s => shapeSvg(fl(s), w, h, u, m.ln && !m.tool)).join('') + (m.pts.length ? shapeSvg(fl({ k: m.tool, p: m.pts }), w, h, u, true) : '');
 }
 // 1コマ取り込む。スマホの処理が追いつかないときは、コマが飛ばないように画質を少し下げる
 function mrGrab(v){
@@ -4481,6 +4632,7 @@ function mrLoop(now){
   }
   const e = $('#mrcount'); if (e.textContent !== cnt){ e.textContent = cnt; e.hidden = !cnt; }
   const b = $('#mrbadge'); if (b.textContent !== badge){ b.textContent = badge; b.hidden = !badge; }
+  const sv = $('#mrsvg'), key = [sv.clientWidth, sv.clientHeight, m.flip, ...mrDim()].join(); if (key !== m.lk){ m.lk = key; mrDraw(); }
   if (m.mod){ const v = $('#mrm'), M = m.mod; if (v.currentTime >= M.to || v.ended){ v.currentTime = M.from; v.play().catch(() => {}); } }
 }
 const mrRates = { 1: '等速', 0.5: '1/2', 0.25: '1/4' };
@@ -4489,14 +4641,24 @@ function mrUi(){
   const S = mrS(), R = m.rev;
   $('#mirror').classList.toggle('full', m.full && m.mode === 'live' && !m.err);
   $('#mrstage').classList.toggle('flip', m.flip); $('#mrgrid').hidden = !S.grid;
+  mrDraw();
   const msg = m.err ? `<p class="warn">${esc(m.err)}</p>` : m.msg ? `<p class="flash">${esc(m.msg)}</p>` : '';
   if (m.err){ p.innerHTML = `${msg}<div class="sw-btns"><button data-mr="retry">もう一度試す</button><button data-mr="cam">カメラを切り替える</button></div>`; return; }
   if (m.mode === 'save'){ p.innerHTML = '<p class="sub">保存しています。画面を閉じずにお待ちください。</p>'; return; }
+  if (m.ln){
+    const L = mrLines();
+    p.innerHTML = `<div class="sw-tools">${lineTools('data-mr', m.tool)}<button class="chip xs" data-mr="undo" ${L.length || m.pts.length ? '' : 'disabled'}>↩ 1つ消す</button><button class="chip xs" data-mr="clear" ${L.length ? '' : 'disabled'}>全部消す</button></div>
+      <p class="sub" style="margin:8px 0">${m.tool ? lineAsk(m.tool, m.pts.length) : L.length ? '白い丸を動かすと直せます。線は次に鏡を開いたときも残ります。' : '道具を選んで、画面の上に線を引いてください。'}</p>
+      <div class="sw-btns"><button class="pl" style="font-size:14px" data-mr="lnoff">線を引き終わる</button></div>`;
+    return;
+  }
   if (R){
-    p.innerHTML = `${msg}<div class="sw-sl"><input type="range" id="mrsl" min="${R.F[0].t}" max="${R.F.at(-1).t}" step="1" value="${R.t}" aria-label="再生位置"><span id="mrtm"></span></div>
+    p.innerHTML = `${msg}${m.file ? '<div class="sw-btns"><button class="pl" style="font-size:14px" data-mr="share">写真に保存する</button></div>' : ''}<div class="sw-sl"><input type="range" id="mrsl" min="${R.F[0].t}" max="${R.F.at(-1).t}" step="1" value="${R.t}" aria-label="再生位置"><span id="mrtm"></span></div>
       <div class="sw-btns"><button data-mr="step" data-v="-1">◀ コマ</button><button class="pl" data-mr="play" aria-label="${R.play ? '停止' : '再生'}">${R.play ? '⏸' : '▶'}</button><button data-mr="step" data-v="1">コマ ▶</button><button data-mr="rate">${mrRates[R.rate]}</button></div>
-      <div class="sw-tools"><button class="chip xs ${R.in > R.F[0].t ? 'on' : ''}" data-mr="in">ここを始まりに</button><button class="chip xs ${R.out < R.F.at(-1).t ? 'on' : ''}" data-mr="out">ここを終わりに</button></div>
-      <div class="sw-btns" style="margin-top:8px"><button data-mr="save">動画に保存（${((R.out - R.in) / 1000).toFixed(1)}秒）</button><button class="pl" style="font-size:14px" data-mr="live">鏡に戻る</button></div>`;
+      <div class="sw-tools"><button class="chip xs ${R.in > R.F[0].t ? 'on' : ''}" data-mr="in">ここを始まりに</button><button class="chip xs ${R.out < R.F.at(-1).t ? 'on' : ''}" data-mr="out">ここを終わりに</button><button class="chip xs" data-mr="ln">線を引く</button>${mrLines().length ? `<button class="chip xs ${S.burn === false ? '' : 'on'}" data-mr="burn">スマホ用は線も入れる</button>` : ''}</div>
+      <p class="sub" style="margin:8px 0 4px">選んだ範囲（${((R.out - R.in) / 1000).toFixed(1)}秒）を保存</p>
+      <div class="sw-btns"><button data-mr="save">アプリの一覧に</button><button data-mr="savephone">スマホ本体に</button></div>
+      <div class="sw-btns" style="margin-bottom:0"><button class="pl" style="font-size:14px" data-mr="live">鏡に戻る</button></div>`;
     return;
   }
   if (m.pick){
@@ -4511,7 +4673,7 @@ function mrUi(){
       <button class="nav-btn sm" data-mr="dl" data-v="1" aria-label="遅れを長く">＋</button></div>
     ${M ? `<div class="mr-m"><span>お手本</span><input type="range" id="mrop" min="10" max="100" value="${M.op * 100}" aria-label="お手本の濃さ"><button class="chip xs" data-mr="mrate">${mrRates[M.rate]}</button><button class="chip xs ${M.flip ? 'on' : ''}" data-mr="mflip">反転</button><button class="chip xs" data-mr="mreset">位置を戻す</button></div>` : ''}
     <div class="sw-btns"><button data-mr="rev">⏸ 見返す</button><button data-mr="cam">${S.face === 'user' ? '外側カメラ' : '内側カメラ'}</button></div>
-    <div class="sw-tools"><button class="chip xs ${m.flip ? 'on' : ''}" data-mr="flip">左右反転</button><button class="chip xs ${S.grid ? 'on' : ''}" data-mr="grid">目安の線</button>${M ? '<button class="chip xs" data-mr="moff">お手本をやめる</button>' : '<button class="chip xs" data-mr="pick">お手本を重ねる</button>'}<button class="chip xs" data-mr="full">全画面</button></div>
+    <div class="sw-tools"><button class="chip xs ${m.flip ? 'on' : ''}" data-mr="flip">左右反転</button><button class="chip xs ${S.grid ? 'on' : ''}" data-mr="grid">目安の線</button><button class="chip xs ${mrLines().length ? 'on' : ''}" data-mr="ln">線を引く</button>${M ? '<button class="chip xs" data-mr="moff">お手本をやめる</button>' : '<button class="chip xs" data-mr="pick">お手本を重ねる</button>'}<button class="chip xs" data-mr="full">全画面</button></div>
     ${M ? '<p class="sub" style="margin:6px 0 0">お手本は指で動かせます。2本の指で大きさを変えられます。</p>' : ''}`;
 }
 function mrDelay(d){
@@ -4534,7 +4696,7 @@ function mrPlace(){ const M = mr?.mod, v = $('#mrm'); if (!M || !v) return; v.st
 function mrGesture(){
   const el = $('#mrstage'), P = new Map(); let moved = 0;
   const mid = () => { const a = [...P.values()]; return { x: a.reduce((s, p) => s + p.x, 0) / a.length, y: a.reduce((s, p) => s + p.y, 0) / a.length, d: a.length > 1 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) : 0 }; };
-  el.addEventListener('pointerdown', e => { if (!P.size) moved = 0; P.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { el.setPointerCapture(e.pointerId); } catch(x){} });
+  el.addEventListener('pointerdown', e => { if (mr?.ln) return; if (!P.size) moved = 0; P.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { el.setPointerCapture(e.pointerId); } catch(x){} });
   el.addEventListener('pointermove', e => {
     if (!P.has(e.pointerId)) return;
     const a = mid(); P.set(e.pointerId, { x: e.clientX, y: e.clientY }); const b = mid(), M = mr?.mod;
@@ -4549,16 +4711,16 @@ function mrReview(){
   m.mode = 'rev'; m.F = []; m.msg = ''; m.cur = null;
   m.rev = { F, t: F[0].t, in: F[0].t, out: F.at(-1).t, play: true, rate: 0.5, pt: 0 };
 }
-function mrLive(){ const m = mr; m.mode = 'live'; m.rev = null; m.F = []; m.cur = null; m.chk = 0; m.seen = m.kept = 0; }
+function mrLive(){ const m = mr; m.file = null; m.mode = 'live'; m.rev = null; m.F = []; m.cur = null; m.chk = 0; m.seen = m.kept = 0; }
 // 選んだ範囲を実際の速さで描き直しながら録画し、スイング動画に加える（左右反転はせず、本当の向きで残す）
-async function mrSave(){
+async function mrSave(to){
   const m = mr, R = m.rev, c = document.createElement('canvas'), x = c.getContext('2d');
   // H.264（MP4）を最優先にする。VP9は、変換が混み合うと中身が空の動画になる機種がある
   const types = window.MediaRecorder && c.captureStream ? ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=h264', 'video/webm;codecs=vp8', 'video/webm'].filter(t => MediaRecorder.isTypeSupported(t)) : [];
   if (m.saving) return;      // 続けて押されても1回だけ
   if (!types.length){ m.msg = 'このスマホでは、鏡の映像を動画にできません。'; mrUi(); return; }
   if (R.out - R.in < 500){ m.msg = '短すぎます。始まりと終わりを選び直してください。'; mrUi(); return; }
-  m.saving = true;
+  m.saving = true; m.file = null;
   const back = t => { m.saving = false; m.rc = null; if (mr !== m) return; m.mode = 'rev'; R.play = false; R.t = R.in; R.done = null; m.cur = null; m.msg = t; mrUi(); };
   const record = async type => {
     const st = c.captureStream(30), rec = m.rec = new MediaRecorder(st, { mimeType: type, videoBitsPerSecond: 8e6 }), parts = [];
@@ -4587,7 +4749,18 @@ async function mrSave(){
       file = null;
     }
     if (!file) return back('動画に保存できませんでした。もう一度押してください。');
-    const ok = await addSwing(file, true);
+    const L = structuredClone(mrLines());
+    if (to === 'phone'){
+      const el = $('#mrpanel p.sub'); if (el) el.textContent = 'スマホに保存する動画を作っています。画面を閉じずにお待ちください。';
+      let b = file;
+      try { b = await makeClip(file, { dur: (R.out - R.in) / 1000, draw: mrS().burn === false ? [] : L }); }
+      catch(e){ console.warn(e); if (L.length && mrS().burn !== false) return back(clipErr(e) + '「線も入れる」を外すと保存できることがあります。'); }
+      if (mr !== m) return;
+      const f = clipFile(b, { date: today(), club: '' });
+      if (needShare(f)){ m.file = f; return back('動画ができました。下のボタンを押して「ビデオを保存」を選ぶと、写真に入ります。'); }
+      downloadFile(f); return back(SAVED(f));
+    }
+    const ok = await addSwing(file, { stay: true, meta: { draw: L } });
     back(ok ? '✓ スイング動画に保存しました。線引きや解析は、鏡を閉じて動画の一覧からできます。' : ui.swErr || '保存できませんでした。'); if (mr === m) ui.swErr = null;
   } catch(e){ console.warn(e); back('動画に保存できませんでした。'); }
 }
@@ -4619,6 +4792,14 @@ $('#mirror').addEventListener('click', e => {
     case 'in': R.in = R.t; if (R.out <= R.in) R.out = R.F.at(-1).t; break;
     case 'out': R.out = R.t; if (R.in >= R.out) R.in = R.F[0].t; break;
     case 'save': mrSave(); return;
+    case 'savephone': mrSave('phone'); return;
+    case 'share': shareFile(m.file).then(ok => { if (ok && mr === m){ m.file = null; m.msg = '✓ 保存の画面を開きました。'; mrUi(); } }); return;
+    case 'burn': S.burn = S.burn === false; save(); break;
+    case 'ln': m.ln = true; m.tool = null; if (R) R.play = false; break;
+    case 'lnoff': m.ln = false; m.tool = null; m.pts.length = 0; break;
+    case 'tool': m.tool = m.tool === v ? null : v; m.pts.length = 0; break;
+    case 'undo': if (m.pts.length) m.pts.pop(); else { mrLines().pop(); save(); } break;
+    case 'clear': if (!confirm('鏡に引いた線を全部消します。よろしいですか？')) return; S.draw = []; m.pts.length = 0; save(); break;
   }
   mrUi();
 });
