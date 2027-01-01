@@ -4014,7 +4014,7 @@ async function loadPane(id){
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', `0 0 ${m.w} ${m.h}`);
   el.append(v, svg);
   const p = { m, url, v, svg, el, pts: [] };
-  swTouch(p);
+  swTouch(p); flyTouch(p);
   return p;
 }
 const freePane = p => { if (!p) return; p.v.pause(); p.v.removeAttribute('src'); p.v.load(); URL.revokeObjectURL(p.url); p.el.remove(); };
@@ -4106,8 +4106,8 @@ function shapeSvg(s, w, h, u, edit){
 function swDraw(){
   for (const p of [sw.a, sw.b]) if (p){
     const { m, svg } = p, u = 1 / (svg.getScreenCTM()?.a || 1); p.u = u;
-    svg.innerHTML = poseSvg(m, p.v.currentTime, u) + m.draw.map(s => shapeSvg(s, m.w, m.h, u, sw.tab === 'draw' && !sw.tool)).join('')
-      + (p.pts.length ? shapeSvg({ k: sw.tool, p: p.pts }, m.w, m.h, u, true) : '');
+    svg.innerHTML = poseSvg(m, p.v.currentTime, u) + flySvg(m, p.v.currentTime, u) + m.draw.map(s => shapeSvg(s, m.w, m.h, u, sw.tab === 'draw' && !sw.tool)).join('')
+      + (p.pts.length && TOOLS[sw.tool] ? shapeSvg({ k: sw.tool, p: p.pts }, m.w, m.h, u, true) : '');
   }
 }
 /* --- 線を描く（スイング動画と鏡で共通）。点の位置は、反転していない映像の中の割合（0〜1）で持つ ---
@@ -4160,6 +4160,237 @@ function swTouch(p){
   });
 }
 
+/* --- 弾道：打った球を追って、飛球線と推定距離を出す ---
+   後方から撮った映像では、まっすぐ遠ざかる球は画面の1点（消失点）へ、だんだん遅く近づいて見える：
+     p(τ) = (a + bτ) / (1 + κτ)   κ＝球の速さ÷カメラからの距離
+   前後のコマとの差から小さな動く点を拾い、この動きに合う並びを探す。クラブや体の動きはこの形に合わないので外れる。 */
+const LAG = 3;
+// 前後のコマより明るい（暗い）小さなかたまりを拾う。A・B・C：同じ場所の前・今・後のコマ（明るさ）
+const vals = new Map();
+function ballBlobs(A, B, C, w, h, big){
+  const D = new Uint8Array(w * h), hist = new Uint32Array(256);
+  for (let p = 0; p < D.length; p++){ const a = A[p], b = B[p], c = C[p], u = b - (a > c ? a : c), v = (a < c ? a : c) - b, d = u > v ? u : v; if (d > 0) D[p] = d; hist[D[p]]++; }
+  let n = 0, thr = 255; while (thr > 9 && (n += hist[thr]) < D.length * 0.004) thr--;      // ざらつきの多い映像では基準を上げる
+  const out = [], st = [];
+  for (let p0 = 0; p0 < D.length; p0++){
+    if (D[p0] < thr) continue;
+    let m = 0, sx = 0, sy = 0, sw = 0, x0 = w, x1 = 0, y0 = h, y1 = 0, pk = 0; st.push(p0); const d0 = D[p0]; D[p0] = 0; let first = d0;
+    while (st.length){
+      const p = st.pop(), d = first || 0, x = p % w, y = (p / w) | 0; first = 0;
+      const v = d || vals.get(p) || thr; vals.delete(p);
+      m++; sx += x * v; sy += y * v; sw += v; if (v > pk) pk = v; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++){ const X = x + dx, Y = y + dy, q = Y * w + X; if (X >= 0 && Y >= 0 && X < w && Y < h && D[q] >= thr){ vals.set(q, D[q]); D[q] = 0; st.push(q); } }
+    }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (m >= 2 && bw <= big && bh <= big && Math.max(bw, bh) <= 3.5 * Math.min(bw, bh) + 2 && m >= bw * bh * 0.3) out.push({ x: sx / sw, y: sy / sw, r: Math.sqrt(m / Math.PI), pk });
+  }
+  return out.sort((a, b) => b.pk * Math.min(b.r, 3) - a.pk * Math.min(a.r, 3)).slice(0, 70);
+}
+// 点の並びに、上の式を最小二乗で当てはめる（x(1+κτ)=a+bτ と変形すると1次式になる）。k を固定すると直線の当てはめ
+function fitBall(P){
+  const t0 = P[0].t, M = Array.from({ length: 5 }, () => new Float64Array(6));
+  for (let it = 0, k = 0; it < 4; it++){
+    for (const r of M) r.fill(0);
+    for (const q of P){
+      const s = (q.t - t0), g = 1 / (1 + k * s);
+      for (const [R, y] of [[[1, s, 0, 0, -q.x * s], q.x], [[0, 0, 1, s, -q.y * s], q.y]]) for (let i = 0; i < 5; i++){ for (let j = 0; j < 5; j++) M[i][j] += R[i] * R[j] * g * g; M[i][5] += R[i] * y * g * g; }
+    }
+    const A = M.map(r => Float64Array.from(r));
+    for (let i = 0; i < 5; i++){ let b = i; for (let j = i + 1; j < 5; j++) if (Math.abs(A[j][i]) > Math.abs(A[b][i])) b = j; [A[i], A[b]] = [A[b], A[i]]; if (Math.abs(A[i][i]) < 1e-9) return null; for (let j = 0; j < 5; j++) if (j !== i){ const f = A[j][i] / A[i][i]; for (let c = i; c < 6; c++) A[j][c] -= f * A[i][c]; } }
+    const s = A.map((r, i) => r[5] / r[i]); var F = { t0, ax: s[0], bx: s[1], ay: s[2], by: s[3], k: s[4] }; k = Math.max(0, s[4]);
+  }
+  return F;
+}
+const ballAt = (F, t) => { const s = t - F.t0, g = 1 + F.k * s; return g > 0.02 ? [(F.ax + F.bx * s) / g, (F.ay + F.by * s) / g] : null; };
+// C[i]：iコマ目の候補。返り値は、球の動きの式と、合っていた点
+async function findBall(C, w, h, tick){
+  let best = null, used = new Set(); const S = Math.max(w, h);
+  const gather = (F, tol) => { const In = []; for (let i = 0; i < C.length; i++){ const p = ballAt(F, i); if (!p) continue; let b = null, bd = tol; for (const c of C[i]){ const d = Math.hypot(c.x - p[0], c.y - p[1]); if (d < bd){ bd = d; b = c; } } if (b) In.push({ t: i, x: b.x, y: b.y, r: b.r, d: bd }); } return In; };
+  // 連続したかたまりだけを使う（離れた場所の偶然の一致を除く）
+  const run = (In, gap) => { let b = [], c = []; for (const q of In){ if (c.length && q.t - c.at(-1).t > gap) c = []; c.push(q); if (c.length > b.length) b = c.slice(); } return b; };
+  const judge = (In, F) => {
+    if (In.length < 5 || !F) return null;
+    const a = In[0], z = In.at(-1), len = Math.hypot(z.x - a.x, z.y - a.y), rms = Math.sqrt(In.reduce((s, q) => s + q.d * q.d, 0) / In.length), n = z.t - a.t + 1;
+    if (!(F.k > 0.004) || F.k > 3 || len < S * 0.03 || a.y - z.y < len * 0.35 || In.length < n * 0.55) return null;      // 遠ざかる・上がっていく・途切れない
+    const e = Math.max(1, Math.floor(In.length / 3)), r0 = med(In.slice(0, e).map(q => q.r)), r1 = med(In.slice(-e).map(q => q.r)); if (r1 > r0 * 1.05) return null;      // だんだん小さくなる
+    return { F, In, rms, len, score: In.length * Math.min(1, len / (S * 0.1)) / (1 + rms / (S * 0.0008)) };
+  };
+  for (let i = 0; i + 2 < C.length; i++){
+    if (tick) await tick(i / C.length);
+    for (const a of C[i]) for (const b of C[i + 1]){
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy); if (d < 1.5 || d > S * 0.16 || dy > -d * 0.2 || used.has(b)) continue;
+      for (const c of C[i + 2]){
+        const ex = c.x - b.x, ey = c.y - b.y, e = Math.hypot(ex, ey); if (e > d * 1.08 + 1 || e < d * 0.25 || (ex * dx + ey * dy) < 0.96 * d * e) continue;
+        // 3点から少しずつ先へ伸ばす
+        const T = [{ t: i, q: a, ...a }, { t: i + 1, q: b, ...b }, { t: i + 2, q: c, ...c }]; let miss = 0, u = null;
+        for (let j = i + 3; j < C.length && miss < 4; j++){
+          const l = T.at(-1); let px, py;
+          if (T.length > 5 && (!u || T.length < 12 || T.length % 4 === 0) && !miss) u = fitBall(T.slice(-14));
+          if (u){ const p = ballAt(u, j); if (!p) break; [px, py] = p; } else { const q = T.at(-2), g = (j - l.t) / (l.t - q.t) * 0.93; px = l.x + (l.x - q.x) * g; py = l.y + (l.y - q.y) * g; }
+          const v = Math.hypot(px - l.x, py - l.y), tol = u ? 2 + v * 0.15 : 2 + v * 0.25; let bb = null, bd = tol;
+          for (const q of C[j]){ const dd = Math.hypot(q.x - px, q.y - py); if (dd < bd && q.r < l.r * 1.8 + 1){ bd = dd; bb = q; } }
+          if (bb){ T.push({ t: j, q: bb, ...bb }); miss = 0; } else miss++;
+        }
+        if (T.length < 6) continue;
+        if (T.length > 9) for (const q of T.slice(1, -2)) used.add(q.q);      // 同じ並びを途中から何度も調べない
+        let F = fitBall(T), In = null; if (!F) continue;
+        for (let r = 0; r < 3 && F; r++){ In = run(gather(F, S * (r ? 0.0018 : 0.003)), 5); F = In.length >= 5 ? fitBall(In) : null; }
+        const R = F && judge(In, F); if (R && (!best || R.score > best.score)) best = R;
+      }
+    }
+  }
+  return best;
+}
+// インパクトのコマ：式を手前へたどり、止まっていた球が消えた場所を探す（G[i]：iコマ目の明るさ）
+function ballStart(G, w, h, R){
+  const i0 = R.In[0].t, rad = Math.max(3, Math.round(R.In[0].r)), at = (i, x, y) => { let s = 0, n = 0; const g = G[i]; for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++) if (dx * dx + dy * dy <= rad * rad){ const X = Math.round(x) + dx, Y = Math.round(y) + dy; if (X >= 0 && Y >= 0 && X < w && Y < h){ s += g[Y * w + X]; n++; } } return n ? s / n : 0; };
+  let b = null;
+  for (let t = Math.min(i0 + 1, G.length - 1); t > i0 - 9 && t > 7; t -= 0.25){
+    const p = ballAt(R.F, t), j = Math.floor(t); if (!p || p[0] < 0 || p[1] < 0 || p[0] >= w || p[1] >= h) break;
+    const e = med([at(j - 7, ...p), at(j - 6, ...p), at(j - 5, ...p)]), l = med([12, 15, 18].map(k => at(Math.min(G.length - 1, j + k), ...p))), v = e - l;
+    if (v > 14 && (!b || v > b.v)) b = { t, v };
+  }
+  return b ? b.t : null;
+}
+// 番手ごとの［球の初速mph, キャリーy］2点と打ち出し角。米女子・米男子ツアーの平均（TrackMan公表値）を直線で結んで使う
+const CARRY = { '1W': [140, 218, 167, 275, 12], '3W': [132, 195, 158, 243, 10], '5W': [128, 185, 152, 230, 11], U: [123, 174, 146, 225, 11.5], '4I': [116, 169, 137, 203, 12.5], '5I': [112, 161, 132, 194, 13.5],
+  '6I': [109, 152, 127, 183, 15.5], '7I': [104, 141, 120, 172, 17.5], '8I': [100, 130, 115, 160, 19.5], '9I': [93, 119, 109, 148, 22], PW: [86, 107, 102, 136, 25] };
+const carryRow = c => CARRY[c] || ({ '2W': CARRY['3W'], '4W': CARRY['3W'], '7W': CARRY['5W'], '9W': CARRY['5W'], '2I': CARRY['4I'], '3I': CARRY['4I'] })[c] || (/^\dU$/.test(c) ? CARRY.U : /^(AW|GW|SW|LW)$/.test(c) ? [86, 107, 102, 136, 29] : null);
+function carryOf(c, mph){
+  const [a, x, b, y] = carryRow(c), lo = a * 0.75, f = v => x + (y - x) * (v - a) / (b - a);
+  return (mph < lo ? f(lo) * mph / lo : f(mph)) * ({ AW: 0.92, GW: 0.92, SW: 0.82, LW: 0.72 }[c] || 1);
+}
+const flySet = () => db.settings.fly ??= { line: true, next: true, dist: true, D: 4 };
+const CAPS = [30, 60, 120, 240];
+const flyK = f => f.F && f.t0 != null ? f.F.k / (1 + f.F.k * (f.t0 - f.F.t0)) : 0;
+// 撮ったときの1秒のコマ数。スロー動画は30コマ/秒に直されていることがあるので、その番手らしい速さに一番近いものを選ぶ（画面で直せる）
+function flyCap(m){
+  const f = m.fly; if (f.cap) return f.cap;
+  if (m.fps >= 100) return m.fps >= 180 ? 240 : 120;
+  const r = carryRow(m.club), k = flyK(f) / m.fps * (f.D || flySet().D); if (!r || !k) return m.fps > 45 ? 60 : 30;
+  return CAPS.filter(c => c >= m.fps - 5).sort((a, b) => Math.abs(Math.log(a * k * 2.237 / r[0])) - Math.abs(Math.log(b * k * 2.237 / r[0])))[0];
+}
+// 推定距離：球が遠ざかる割合 × カメラから球までの距離 ＝ 初速 → その番手のキャリー
+function flyDist(m){
+  const f = m.fly, r = carryRow(m.club); if (!f?.F || !r || f.t0 == null) return null;
+  const cap = flyCap(m); if (cap < 100) return { cap, slow: true };
+  const v = flyK(f) / m.fps * cap * (f.D || flySet().D) / Math.cos(r[4] * Math.PI / 180), mph = v * 2.237;
+  return { cap, v, y: Math.round(carryOf(m.club, mph)), bad: mph < r[0] * 0.4 || mph > r[2] * 1.1 };
+}
+const flyFit = f => {       // 点から動きの式を作り直す。手で打った点は、最初の点を打つ瞬間とみなす
+  const P = f.pts.map(([t, x, y]) => ({ t, x, y })); f.F = P.length >= 5 ? fitBall(P) : null;
+  if (f.F && !(f.F.k > 0)) f.F = null; if (f.man) f.t0 = P[0]?.t ?? null;
+};
+const flyEnd = (m, vp, y0) => m.fly.end ? [m.fly.end[0] * m.w, m.fly.end[1] * m.h] : [Math.min(m.w * .97, Math.max(m.w * .03, vp[0])), Math.max(vp[1] + m.h * .02, Math.min(m.h * .5, y0 - m.h * .03))];
+// その時刻に見せる線。画面（SVG）と、保存する動画（canvas）の両方で使う
+function flyParts(m, t, all){
+  const f = m.fly, o = { lines: [], dots: [], text: null }; if (!f?.pts.length) return o;
+  const set = flySet(), P = f.pts, a = f.t0 ?? P[0][0], z = P.at(-1)[0]; if (!all && t < a - 1e-3) return o;
+  const A = [], e = all ? z : Math.min(t, z);
+  if (f.F && !f.man) for (let i = 0, n = 40; i <= n; i++){ const p = ballAt(f.F, a + (e - a) * i / n); if (p) A.push(p); }
+  else for (const p of P) if (p[0] <= e + 1e-3) A.push([p[1], p[2]]);
+  if (set.line && A.length > 1) o.lines.push({ p: A });
+  const last = f.F && !f.man ? ballAt(f.F, z) : [P.at(-1)[1], P.at(-1)[2]]; 
+  if (f.F && P.length >= 5){
+    const vp = [f.F.bx / f.F.k, f.F.by / f.F.k], L = flyEnd(m, vp, P[0][2]), rest = Math.min(1, (m.dur - z) * .8), g = all || rest < .1 ? (t >= z - .02 || all ? 1 : 0) : Math.min(1, Math.max(0, (t - z) / rest));
+    if (set.line && set.next && g > 0){
+      const c1 = [last[0] + (vp[0] - last[0]) * .9, last[1] + (vp[1] - last[1]) * .9], c2 = [vp[0] * .4 + L[0] * .6, vp[1] + (L[1] - vp[1]) * .2], B = [];
+      for (let i = 0; i <= 40; i++){ const s = g * i / 40, q = 1 - s; B.push([0, 1].map(c => q * q * q * last[c] + 3 * q * q * s * c1[c] + 3 * q * s * s * c2[c] + s * s * s * L[c])); }
+      o.lines.push({ p: B, dash: true }); if (g === 1) o.dots.push(L); o.L = L;
+    }
+  }
+  if (set.dist && (all || t >= z - .02)){ const d = flyDist(m); if (d?.y && !d.bad){ const q = (o.lines.length ? o.lines.flatMap(l => l.p) : [last]).reduce((a, b) => b[1] < a[1] ? b : a); o.text = { p: q, t: `推定 ${d.y}y` }; } }      // 線のいちばん高い所の上に出す
+  return o;
+}
+function flySvg(m, t, u){
+  const o = flyParts(m, t), pl = (p, x) => `<polyline points="${p.map(q => q.map(f1).join()).join(' ')}" fill="none" stroke-linejoin="round" stroke-linecap="round" ${x}/>`, edit = sw.tab === 'fly';
+  return o.lines.map(l => l.dash ? pl(l.p, `stroke="#ffb199" stroke-width="${f1(2.5 * u)}" stroke-dasharray="${f1(6 * u)} ${f1(6 * u)}"`) : pl(l.p, `stroke="#ff3b1f" stroke-width="${f1(5 * u)}"`) + pl(l.p, `stroke="#fff" stroke-width="${f1(1.6 * u)}"`)).join('')
+    + o.dots.map(p => `<circle cx="${f1(p[0])}" cy="${f1(p[1])}" r="${f1((edit ? 9 : 4) * u)}" fill="${edit ? 'rgba(255,59,31,.35)' : '#ff3b1f'}" stroke="#fff" stroke-width="${f1(2 * u)}"/>`).join('')
+    + (sw.tool === 'ball' && m === sw.a.m ? (m.fly?.pts || []).map(p => `<circle cx="${f1(p[1])}" cy="${f1(p[2])}" r="${f1(5 * u)}" fill="none" stroke="#ffe45c" stroke-width="${f1(1.5 * u)}"/>`).join('') : '')
+    + (o.text ? `<text x="${f1(Math.min(m.w - 60 * u, Math.max(60 * u, o.text.p[0])))}" y="${f1(Math.max(26 * u, o.text.p[1] - 14 * u))}" text-anchor="middle" font-size="${f1(20 * u)}" font-weight="800" fill="#fff" stroke="#000" stroke-width="${f1(4 * u)}" paint-order="stroke">${o.text.t}</text>` : '');
+}
+function flyCanvas(x, m, t, W, H){
+  const o = flyParts(m, t), k = W / m.w, u = Math.max(W, H) / 700; x.save(); x.lineJoin = x.lineCap = 'round';
+  const go = (p, c, w, d) => { x.beginPath(); p.forEach(q => x.lineTo(q[0] * k, q[1] * k)); x.strokeStyle = c; x.lineWidth = w * u; x.setLineDash(d ? [6 * u, 6 * u] : []); x.stroke(); };
+  for (const l of o.lines) if (l.dash) go(l.p, '#ffb199', 2.5, true); else { go(l.p, '#ff3b1f', 5); go(l.p, '#fff', 1.6); }
+  x.setLineDash([]); for (const p of o.dots){ x.beginPath(); x.arc(p[0] * k, p[1] * k, 4 * u, 0, 7); x.fillStyle = '#ff3b1f'; x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 2 * u; x.stroke(); }
+  if (o.text){ x.font = `800 ${20 * u}px sans-serif`; x.lineWidth = 4 * u; x.strokeStyle = '#000'; x.fillStyle = '#fff'; x.textAlign = 'center'; const X = Math.min(W - 60 * u, Math.max(60 * u, o.text.p[0] * k)), Y = Math.max(26 * u, o.text.p[1] * k - 14 * u); x.strokeText(o.text.t, X, Y); x.fillText(o.text.t, X, Y); }
+  x.restore();
+}
+// 切り出した動画へ飛球線を引き継ぐ（打つ瞬間から球が見えている間が入っているとき）
+function flyCut(m, from, out){
+  const f = m.fly; if (!f?.pts.length || (f.t0 ?? f.pts[0][0]) < from || f.pts.at(-1)[0] > out) return null;
+  return { ...structuredClone(f), pts: f.pts.map(p => [p[0] - from, p[1], p[2]]), t0: f.t0 == null ? null : f.t0 - from, F: f.F && { ...f.F, t0: f.F.t0 - from } };
+}
+const flyShown = m => !!m.fly?.pts.length && (flySet().line || flySet().dist);
+// いまのコマの前後から、打った球を自動で探す
+async function swFly(){
+  const s = sw, { m, v } = s.a; if (s.play) swPlay(false);
+  s.busy = 'fly'; s.ferr = ''; s.prog = '映像を読んでいます…'; swPanel();
+  const back = s.t, say = t => { s.prog = t; const e = $('#flyprog'); if (sw === s && e) e.textContent = t; }, chk = () => { if (sw !== s || s.busy === 'stop') throw new Error('stop'); };
+  try {
+    const k = Math.min(1, 960 / Math.max(m.w, m.h)), w = Math.round(m.w * k), h = Math.round(m.h * k), cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const x = cv.getContext('2d', { willReadFrequently: true }), total = Math.floor(m.dur * m.fps), from = Math.max(0, Math.round(back * m.fps) - 45), n = Math.min(105, total - from), G = [], C = [];
+    for (let i = 0; i < n; i++){
+      // 移動し終わった直後は、前のコマがまだ残っていることがあるので、新しいコマが出るまで少し待つ
+      const shown = v.requestVideoFrameCallback ? new Promise(ok => v.requestVideoFrameCallback(ok)) : null;
+      await seekTo(v, Math.min(m.dur - 0.001, (from + i) / m.fps + 0.0005)); if (shown) await Promise.race([shown, new Promise(ok => setTimeout(ok, 60))]); chk();
+      x.drawImage(v, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h); for (let p = 0, q = 0; p < g.length; p++, q += 4) g[p] = (d[q] * 77 + d[q + 1] * 150 + d[q + 2] * 29) >> 8;
+      G.push(g); C.push([]); if (i >= LAG * 2) C[i - LAG] = ballBlobs(G[i - LAG * 2], G[i - LAG], g, w, h, Math.max(w, h) * 0.03);
+      if (i % 5 === 0) say(`映像を読んでいます… ${Math.round(i / n * 80)}%`);
+    }
+    let at = performance.now();
+    const R = await findBall(C, w, h, async r => { if (performance.now() - at > 60){ say(`球を探しています… ${Math.round(80 + r * 20)}%`); await new Promise(r => setTimeout(r)); at = performance.now(); } chk(); });
+    const t0 = R && ballStart(G, w, h, R); if (!R || !(R.score >= 12 || (t0 != null && R.score >= 7))) throw new Error('none');
+    const T = i => (from + i) / m.fps, old = m.fly;
+    m.fly = { pts: R.In.map(q => [T(q.t), q.x / k, q.y / k].map(c => Math.round(c * 1e4) / 1e4)), t0: t0 == null ? null : T(t0), D: old?.D, cap: old?.cap };
+    flyFit(m.fly); if (!m.fly.F){ m.fly = old; throw new Error('none'); }
+    vSave(m); s.to = Math.min(m.dur - .01, m.fly.pts.at(-1)[0] + 1);
+  } catch(e){
+    if (sw !== s) return; if (e.message !== 'stop' && e.message !== 'none') console.warn(e);
+    s.to = back; s.ferr = e.message === 'stop' ? '' : e.message === 'none' ? '打った球を見つけられませんでした。打つ瞬間のコマで止まっているか確かめて、もう一度押してください。だめなときは「手で点を打つ」でも線を引けます。' : '映像を読めませんでした。もう一度押してください。';
+  }
+  s.busy = null; swSeek(s.to); swUi();
+}
+// 「弾道」での指の操作：手で点を打つ、落ちる場所を動かす
+function flyTouch(p){
+  let drag = false; const { svg, m } = p, at = e => { const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); return [Math.min(m.w, Math.max(0, q.x)), Math.min(m.h, Math.max(0, q.y))]; };
+  svg.addEventListener('pointerdown', e => {
+    if (!sw || sw.busy || sw.tab !== 'fly' || p !== sw.a) return; const q = at(e);
+    if (sw.tool === 'ball'){
+      if (p.v.seeking) return;      // コマが切り替わる前の連打は数えない
+      e.preventDefault(); if (sw.play) swPlay(false);
+      const t = Math.round(sw.t * m.fps) / m.fps, f = m.fly ??= { pts: [], man: true }; f.pts = f.pts.filter(c => Math.abs(c[0] - t) > 0.4 / m.fps); f.pts.push([t, ...q]); f.pts.sort((a, b) => a[0] - b[0]);
+      flyFit(f); vSave(m); swSeek(t + 1 / m.fps + 0.0005); swPanel(); swDraw(); return;
+    }
+    const L = m.fly && flySet().next && flyParts(m, sw.t).L;
+    if (L && Math.hypot(L[0] - q[0], L[1] - q[1]) < 34 * (p.u || 1)){ drag = true; e.preventDefault(); try { svg.setPointerCapture(e.pointerId); } catch(x){} }
+  });
+  svg.addEventListener('pointermove', e => { if (!drag) return; const q = at(e); m.fly.end = [q[0] / m.w, q[1] / m.h]; swDraw(); });
+  const up = () => { if (drag){ drag = false; vSave(m); } }; svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+}
+function flyPanel(){
+  const m = sw.a.m, f = m.fly, set = flySet(), has = f?.pts.length, tap = sw.tool === 'ball', chip = (k, t) => `<button class="chip xs ${set[k] ? 'on' : ''}" data-sw="flyset" data-v="${k}" aria-pressed="${!!set[k]}">${t}${set[k] ? ' オン' : ' オフ'}</button>`;
+  if (sw.busy === 'fly' || sw.busy === 'stop') return `<div class="row"><span id="flyprog" class="sub">${sw.prog}</span><button class="link" data-sw="stop">やめる</button></div>`;
+  if (m.view === 'front') return '<p class="sub">飛球線は、後方（飛んでいく方向の反対側）から撮った動画で使えます。この動画は「正面」になっています。後方から撮ったものなら「メモ」で向きを変えてください。</p>';
+  if (tap) return `<b class="sw-ask">${has ? `${f.pts.length}点。いまのコマの球をタップ` : '打つ瞬間の球をタップ'}</b><p class="sub">タップすると次のコマへ進みます。球が見えないコマは「コマ ▶」で飛ばせます。5点以上で続きの線も出ます。</p>
+    <div class="sw-tools" style="margin-top:8px"><button class="chip xs on" data-sw="flytapend">できた</button><button class="chip xs" data-sw="flyundo" ${has ? '' : 'disabled'}>↩ 1つ消す</button></div>`;
+  const d = has ? flyDist(m) : null, avg = clubAvg().find(x => x.c === m.club), D = f?.D || set.D;
+  const dist = !has || !set.dist ? '' : !m.club || !carryRow(m.club) ? '<p class="warn" style="margin-top:8px">「メモ」でクラブを選ぶと、推定距離が出ます。</p>'
+    : !d ? `<p class="sub">${f.man ? '点が5つ以上になると、推定距離が出ます。' : '打った瞬間がはっきりしないため、距離は出せませんでした。線だけ表示します。'}</p>`
+    : `${d.slow ? '<p class="warn" style="margin-top:8px">距離を出すには、iPhoneの「スロー」（240コマ/秒）で撮った動画が必要です。スローで撮ったのなら、下で直してください。</p>'
+      : d.bad ? `<p class="warn" style="margin-top:8px">初速が${d.v.toFixed(0)}m/秒という、ありえない値になりました。下の2つを実際に合わせてください。</p>`
+      : `<div class="sw-tp">推定キャリー <b>${d.y}y</b> <span class="sub">初速 約${d.v.toFixed(0)}m/秒・${esc(m.club)}${avg ? `（コースでの平均 ${Math.round(avg.y)}y）` : ''}</span></div>`}
+      <div class="row" style="margin-top:8px"><span>カメラから球まで</span><span class="seg"><button class="chip xs" data-sw="flyd" data-v="-0.5" aria-label="短く">−</button><b style="min-width:52px;text-align:center;align-self:center">${D.toFixed(1)}m</b><button class="chip xs" data-sw="flyd" data-v="0.5" aria-label="長く">＋</button></span></div>
+      <div class="row" style="margin-top:6px"><span>撮影の設定</span><span class="seg">${CAPS.map(c => `<button class="chip xs ${d.cap === c ? 'on' : ''}" data-sw="flycap" data-v="${c}">${c < 100 ? c : 'スロー' + c}</button>`).join('')}</span></div>
+      <p class="sub">${f.man ? '手で打った点からの計算なので、特に粗い値です。' : ''}距離は測った値ではなく目安です。カメラから球までの長さが1割ずれると、距離も1割以上ずれます。曲がりや当たりの薄さ、風は入りません。</p>`;
+  return `${sw.ferr ? `<p class="warn" style="margin:0 0 8px">${sw.ferr}</p>` : ''}
+    <div class="sw-tools">${chip('line', '飛球線')}${chip('next', '予想の続き')}${chip('dist', '推定距離')}</div>
+    <div class="sw-btns" style="margin-top:8px"><button class="${has ? '' : 'pl'}" style="font-size:14px" data-sw="flyfind">${has ? '探し直す' : '球を自動で見つける'}</button><button data-sw="flytap">手で点を打つ</button>${has ? '<button data-sw="flydel">線を消す</button>' : ''}</div>
+    ${has ? '' : '<p class="sub"><b>打つ瞬間のコマで止めてから</b>「球を自動で見つける」を押してください。三脚などで固定して、後方から、iPhoneの「スロー」で白い球を撮った動画で使えます。</p>'}
+    ${dist}${has && f.F && set.line && set.next ? '<p class="sub">赤い線＝実際に映っていた球。点線＝その先の予想で、先の丸を指で動かして直せます。</p>' : ''}`;
+}
+
 /* --- 動画の切り出しと、スマホ本体への保存 ---
    画面を録り直すのではなく動画ファイルを直接作り直すので、スローモーションのコマ数は減らない */
 let mbP = null;
@@ -4170,18 +4401,18 @@ async function lineImage(draw, w, h){
   im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="sans-serif">${draw.map(s => shapeSvg(s, w, h, u, false)).join('')}</svg>`);
   await im.decode(); return im;
 }
-// o：from・to（秒。無ければ全体）、draw（焼き込む線）、size（元の容量と長さから画質を決める）、say（進み具合）、job（途中でやめる用）
+// o：from・to（秒。無ければ全体）、draw（焼き込む線）、fly（飛球線を焼き込む動画の情報）、size（元の容量と長さから画質を決める）、say（進み具合）、job（途中でやめる用）
 async function makeClip(blob, o = {}){
   let M; try { M = await mbLoad(); } catch(e){ throw new Error('net'); }
   const input = new M.Input({ source: new M.BlobSource(blob), formats: M.ALL_FORMATS }), target = new M.BufferTarget();
-  const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target }), cut = o.from != null, lines = o.draw?.length;
+  const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target }), cut = o.from != null, lines = o.draw?.length || o.fly;
   const video = {};
   if (cut || lines) video.bitrate = Math.round(Math.min(40e6, Math.max(6e6, blob.size * 8 / (o.dur || 1) * 1.3)));
   if (lines){
     const cv = document.createElement('canvas'), x = cv.getContext('2d'); let im = null;
     Object.assign(video, { forceTranscode: true, allowTransformationMetadata: false, process: async s => {
-      if (!im){ cv.width = s.displayWidth; cv.height = s.displayHeight; im = await lineImage(o.draw, cv.width, cv.height); }
-      s.draw(x, 0, 0, cv.width, cv.height); x.drawImage(im, 0, 0, cv.width, cv.height); return cv;
+      if (!im){ cv.width = s.displayWidth; cv.height = s.displayHeight; im = await lineImage(o.draw || [], cv.width, cv.height); }
+      s.draw(x, 0, 0, cv.width, cv.height); x.drawImage(im, 0, 0, cv.width, cv.height); if (o.fly) flyCanvas(x, o.fly, s.timestamp + (cut ? o.from : 0), cv.width, cv.height); return cv;
     } });
   }
   const c = await M.Conversion.init({ input, output, tracks: 'primary', video, showWarnings: false, ...(cut ? { trim: { start: o.from, end: o.to }, copy: { boundaryTolerance: 0.03 } } : {}) });
@@ -4236,7 +4467,7 @@ const mrShare = () => { const m = mr, f = m.file; askShare(f, () => { if (mr ===
 
 const cutAll = () => sw.in <= 0.001 && sw.out >= sw.a.m.dur - 0.011;
 async function swCut(to){
-  const s = sw, { m } = s.a, all = cutAll(), from = s.in, out = s.out, draw = s.burn && to === 'phone' ? m.draw : [];
+  const s = sw, { m } = s.a, all = cutAll(), from = s.in, out = s.out, draw = s.burn && to === 'phone' ? m.draw : [], fly = s.burn && to === 'phone' && flyShown(m) ? m : null;
   if (out - from < 0.1){ s.msg = '範囲が短すぎます。始まりと終わりを選び直してください。'; swPanel(); return; }
   if (s.play) swPlay(false);
   s.busy = 'cut'; s.msg = ''; s.file = null; s.prog = '準備しています…'; const job = s.job = {}; swPanel();
@@ -4244,7 +4475,7 @@ async function swCut(to){
   try {
     const d = await idb.get('vdata', m.id), src = new Blob([d.buf], { type: d.type || 'video/mp4' });
     let b = src;
-    if (!all || draw.length) b = await makeClip(src, { ...(all ? {} : { from, to: out }), dur: m.dur, draw, say, job });
+    if (!all || draw.length || fly) b = await makeClip(src, { ...(all ? {} : { from, to: out }), dur: m.dur, draw, fly, say, job });
     else if (await isFragmented(src)) b = await makeClip(src, { say, job }).catch(e => { if (e.message === 'stop') throw e; return src; });
     if (sw !== s) return;
     if (to === 'phone'){
@@ -4253,7 +4484,7 @@ async function swCut(to){
     } else {
       s.prog = '保存しています…'; swPanel();
       const mv = Object.fromEntries(Object.entries(m.marks).filter(([, t]) => t >= from && t <= out).map(([k, t]) => [k, t - from]));
-      const ok = await addSwing(new File([b], 'cut', { type: b.type }), { stay: true, fps: m.fps, meta: { club: m.club, view: m.view, date: m.date, memo: m.memo, draw: structuredClone(m.draw), marks: mv, man: Object.fromEntries(Object.entries(m.man).filter(([k]) => k in mv)),
+      const ok = await addSwing(new File([b], 'cut', { type: b.type }), { stay: true, fps: m.fps, meta: { club: m.club, view: m.view, date: m.date, memo: m.memo, draw: structuredClone(m.draw), marks: mv, man: Object.fromEntries(Object.entries(m.man).filter(([k]) => k in mv)), fly: flyCut(m, from, out),
         pose: m.pose ? m.pose.filter(x => x.t >= from && x.t <= out).map(x => ({ ...x, t: x.t - from })) : null } });
       if (sw !== s) return;
       s.msg = ok ? '✓ 切り出した動画を一覧に追加しました。元の動画もそのまま残っています。' : ui.swErr || '保存できませんでした。'; ui.swErr = null;
@@ -4270,7 +4501,7 @@ function cutPanel(){
     <div class="cut-r"><span>始まり <b>${sw.in.toFixed(2)}秒</b></span><button class="chip xs" data-sw="cutin">いまのコマを始まりに</button></div>
     <div class="cut-r"><span>終わり <b>${sw.out.toFixed(2)}秒</b></span><button class="chip xs" data-sw="cutout">いまのコマを終わりに</button></div>
     <div class="sw-tools">${mk.ad != null && mk.fi != null && mk.ad < mk.fi ? '<button class="chip xs" data-sw="cutswing">スイングだけ（印から）</button>' : ''}${all ? '' : '<button class="chip xs" data-sw="cutall">全体に戻す</button>'}
-      ${m.draw.length ? `<button class="chip xs ${sw.burn ? 'on' : ''}" data-sw="burn">${isApple ? '写真用' : 'スマホ用'}は線も入れる</button>` : ''}</div>
+      ${m.draw.length || flyShown(m) ? `<button class="chip xs ${sw.burn ? 'on' : ''}" data-sw="burn">${isApple ? '写真用' : 'スマホ用'}は線も入れる</button>` : ''}</div>
     <div class="sw-btns" style="margin-top:10px"><button data-sw="cutapp" ${all ? 'disabled' : ''}>切り出して一覧に追加</button><button class="pl" style="font-size:14px" data-sw="cutphone">${isApple ? '写真アプリに保存' : 'スマホに保存'}</button></div>
     <p class="sub">${all ? 'いまは動画全体が選ばれています。上のバーで場面を出し、始まりと終わりを決めると切り出せます。' : `${(sw.out - sw.in).toFixed(2)}秒を切り出します。▶ を押すと、選んだ範囲だけを再生します。元の動画は変わりません。`}</p>`;
 }
@@ -4289,7 +4520,7 @@ function swCtl(){
 }
 function swPanel(){
   const m = sw.a.m, el = $('#swpanel');
-  const tabs = `<div class="seg wide sw-tabs">${[['draw', '線'], ['cut', '切り出し・保存'], ['pose', '解析'], ['info', 'メモ']].map(([k, t]) => `<button class="chip sm ${sw.tab === k ? 'on' : ''}" data-sw="tab" data-v="${k}">${t}</button>`).join('')}</div>`;
+  const tabs = `<div class="seg wide sw-tabs">${[['draw', '線'], ['fly', '弾道'], ['cut', '切り出し・保存'], ['pose', '解析'], ['info', 'メモ']].map(([k, t]) => `<button class="chip sm ${sw.tab === k ? 'on' : ''}" data-sw="tab" data-v="${k}">${t}</button>`).join('')}</div>`;
   let b = '';
   if (sw.pick){
     const l = vSort().filter(x => x.id !== m.id).sort((x, y) => (y.view === m.view) - (x.view === m.view));
@@ -4303,7 +4534,8 @@ function swPanel(){
       <button class="chip xs" data-sw="undo">↩ 1つ消す</button><button class="chip xs" data-sw="clear">全部消す</button></div>
       <p class="sub">${sw.tool ? lineAsk(sw.tool, n) : m.draw.length || sw.b?.m.draw.length ? '白い丸を動かすと直せます。線は動画と一緒に保存されます。' : 'アドレスのコマで止めて「プレーン」を選ぶと、スイングプレーンの線が引けます。後方からの動画で使います。'}</p>
       ${m.draw.some(s => s.k === 'plane') ? '<p class="sub">黄色＝アドレスのシャフトの線、水色＝ボールと肩を結ぶ線。ダウンスイングでクラブがこの2本の間を通るのが目安です。水色より上なら外から（こすり・引っかけの原因）、黄色より下なら内から下りすぎです。</p>' : ''}`;
-  } else if (sw.tab === 'cut') b = cutPanel();
+  } else if (sw.tab === 'fly') b = flyPanel();
+  else if (sw.tab === 'cut') b = cutPanel();
   else if (sw.tab === 'pose') b = [sw.a, sw.b].filter(Boolean).map((p, i) => posePanel(p, i)).join('');
   else {
     const clubs = db.bag.filter(c => !isPutter(c));
@@ -4514,13 +4746,21 @@ document.addEventListener('click', async e => {
     case 'cutapp': swCut('app'); return;
     case 'cutphone': swCut('phone'); return;
     case 'share': if (sw.file) swShare(); return;
-    case 'tab': sw.msg = ''; sw.file = null; sw.tab = v; sw.tool = null; sw.a.pts = []; if (sw.b) sw.b.pts = []; break;
+    case 'tab': if (v === 'fly' && sw.tab !== v && !m.fly && m.marks.im != null){ if (sw.play) swPlay(false); swSeek(m.marks.im); } sw.ferr = ''; sw.msg = ''; sw.file = null; sw.tab = v; sw.tool = null; sw.a.pts = []; if (sw.b) sw.b.pts = []; break;
     case 'tool': sw.tool = sw.tool === v ? null : v; sw.a.pts = []; if (sw.b) sw.b.pts = []; if (sw.play) swPlay(false); break;
     case 'undo': {
       const p = sw.a.pts.length ? sw.a : sw.b?.pts.length ? sw.b : null;
       if (p) p.pts.pop(); else { const q = m.draw.length || !sw.b ? sw.a : sw.b; q.m.draw.pop(); vSave(q.m); } break;
     }
     case 'clear': if (!confirm('引いた線を全部消します。よろしいですか？')) return; for (const p of [sw.a, sw.b]) if (p){ p.m.draw = []; p.pts = []; vSave(p.m); } break;
+    case 'flyfind': swFly(); return;
+    case 'flyset': flySet()[v] = !flySet()[v]; save(); break;
+    case 'flytap': if (m.fly?.pts.length && !m.fly.man){ if (!confirm('自動で見つけた線を消して、手で点を打ち直します。よろしいですか？')) return; m.fly = null; } if (sw.play) swPlay(false); sw.ferr = ''; sw.tool = 'ball'; break;
+    case 'flytapend': sw.tool = null; break;
+    case 'flyundo': { const q = m.fly.pts.pop(); flyFit(m.fly); vSave(m); if (q) swSeek(q[0] + 0.0005); break; }
+    case 'flydel': if (!confirm('飛球線を消します。よろしいですか？')) return; m.fly = null; vSave(m); break;
+    case 'flyd': { const D = Math.min(15, Math.max(1, (m.fly.D || flySet().D) + +v)); m.fly.cap ||= flyCap(m); m.fly.D = flySet().D = D; save(); vSave(m); break; }
+    case 'flycap': m.fly.cap = +v; vSave(m); break;
     case 'ana': swAnalyze(v === 'b' ? sw.b : sw.a); return;
     case 'show': sw.show[v] = !sw.show[v]; break;
     case 'height': { const h = parseInt(prompt('身長（cm）を入れてください', db.settings.height || 170), 10); if (h >= 100 && h <= 230){ db.settings.height = h; save(); } break; }

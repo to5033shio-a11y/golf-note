@@ -1,5 +1,5 @@
 // オフラインでも開けるように、アプリ本体をキャッシュする
-const CACHE = 'golfnote-v27';
+const CACHE = 'golfnote-v28';
 const LIB = 'golfnote-lib-1';      // スイング解析・切り出しの部品（大きいので、アプリを更新しても残す）
 const isLib = u => (u.host === 'unpkg.com' && (u.pathname.startsWith('/@mediapipe/') || u.pathname.startsWith('/mediabunny@'))) || (u.host === 'storage.googleapis.com' && u.pathname.startsWith('/mediapipe-models/'));
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './courses.json', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png'];
